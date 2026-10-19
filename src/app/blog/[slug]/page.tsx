@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { inArray } from "drizzle-orm";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { ArrowLeft, CalendarDays, Clock3, Leaf, Tag } from "lucide-react";
 import { db } from "@/db";
 import { blogTags } from "@/db/schema";
@@ -44,7 +44,11 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
   const tagSlugs = new Map(tagRows.map((tag) => [tag.name, tag.slug]));
   const minutes = Math.max(1, Math.ceil(stripHtml(p.content, 100000).split(/\s+/).length / 220));
   const base = siteBase(s.siteUrl);
-  const url = new URL(`/blog/${p.slug}`, base).toString();
+  const currentUrl = new URL(`/blog/${p.slug}`, base);
+  let url = currentUrl.toString();
+  if (p.canonicalUrl) {
+    try { const canonical = new URL(p.canonicalUrl, base); if (canonical.origin === base.origin) { url = canonical.toString(); if (canonical.pathname !== currentUrl.pathname || canonical.search !== currentUrl.search) permanentRedirect(`${canonical.pathname}${canonical.search}`); } } catch { /* Invalid saved canonical falls back to the article URL. */ }
+  }
   const author = row.author || s.siteName;
 
   return <><SiteHeader /><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd({ "@context": "https://schema.org", "@type": "BlogPosting", headline: title, description: siteBrandText(p.metaDescription || p.excerpt, s.siteName), image: (p.seoImageId ?? p.coverImageId) ? new URL(`/api/media/${p.seoImageId ?? p.coverImageId}`, base).toString() : undefined, datePublished: p.publishedAt?.toISOString(), dateModified: p.updatedAt.toISOString(), author: { "@type": "Person", name: author }, publisher: { "@type": "Organization", name: s.siteName }, mainEntityOfPage: url }) }} />

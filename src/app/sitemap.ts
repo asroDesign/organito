@@ -1,10 +1,11 @@
 import type { MetadataRoute } from "next";
-import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { blogPosts, blogTags, brands, categories, contentPages, products } from "@/db/schema";
+import { blogTags, brands, categories, contentPages, products } from "@/db/schema";
 import { getSettings } from "@/lib/settings";
 import { siteBase } from "@/lib/seo";
 import { slugify } from "@/lib/util";
+import { getPublishedBlogIndex } from "@/lib/public-content-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     getSettings(),
     db.select({ slug: products.slug, updatedAt: products.updatedAt }).from(products).where(and(sql`${products.status} in ('active','out_of_stock')`, isNull(products.deletedAt))),
     db.select({ id: categories.id, canonicalUrl: categories.canonicalUrl }).from(categories),
-    db.select({ slug: blogPosts.slug, tags: blogPosts.tags, updatedAt: blogPosts.updatedAt, canonicalUrl: blogPosts.canonicalUrl }).from(blogPosts).where(and(eq(blogPosts.status, "published"), lte(blogPosts.publishedAt, new Date()), isNull(blogPosts.deletedAt))),
+    getPublishedBlogIndex().then(({ posts }) => posts.map(({ slug, tags, updatedAt, canonicalUrl }) => ({ slug, tags, updatedAt, canonicalUrl }))),
     db.select({ slug: contentPages.slug, updatedAt: contentPages.updatedAt }).from(contentPages).where(and(eq(contentPages.status, "published"), isNull(contentPages.deletedAt))),
     db.select({ slug: brands.slug, updatedAt: brands.updatedAt, canonicalUrl: brands.canonicalUrl }).from(brands).where(and(eq(brands.isActive, true), isNull(brands.deletedAt))),
   ]);

@@ -1,4 +1,5 @@
-import { asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { blogCategories, blogPosts, blogTags, contentPageRevisions, contentPages, footerLinks, media } from "@/db/schema";
 import { requireApi } from "../auth";
@@ -58,8 +59,24 @@ async function validateBlogMedia(values: ReturnType<typeof postValues>, requires
 }
 
 const syncTaxonomy = async (category: string, tags: string[]) => {
-  await db.insert(blogCategories).values({ name: category, slug: slugify(category) }).onConflictDoNothing();
-  if (tags.length) await db.insert(blogTags).values(tags.map((name) => ({ name, slug: slugify(name) }))).onConflictDoNothing();
+  const categoryName = category.trim();
+  if (categoryName) {
+    const [byName] = await db.select({ id: blogCategories.id }).from(blogCategories).where(eq(blogCategories.name, categoryName)).limit(1);
+    if (!byName) {
+      const base = slugify(categoryName) || "category";
+      const [slugOwner] = await db.select({ id: blogCategories.id, name: blogCategories.name }).from(blogCategories).where(eq(blogCategories.slug, base)).limit(1);
+      const slug = slugOwner && slugOwner.name !== categoryName ? `${base}-${createHash("sha1").update(categoryName).digest("hex").slice(0, 8)}` : base;
+      await db.insert(blogCategories).values({ name: categoryName, slug }).onConflictDoNothing();
+    }
+  }
+  for (const name of [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))]) {
+    const [byName] = await db.select({ id: blogTags.id }).from(blogTags).where(eq(blogTags.name, name)).limit(1);
+    if (byName) continue;
+    const base = slugify(name) || "tag";
+    const [slugOwner] = await db.select({ id: blogTags.id, name: blogTags.name }).from(blogTags).where(eq(blogTags.slug, base)).limit(1);
+    const slug = slugOwner && slugOwner.name !== name ? `${base}-${createHash("sha1").update(name).digest("hex").slice(0, 8)}` : base;
+    await db.insert(blogTags).values({ name, slug }).onConflictDoNothing();
+  }
 };
 
 function pageValues(b: Record<string, unknown>) {
@@ -237,6 +254,8 @@ export const contentRoutes: Route[] = [
     }
     const name = str(b.name, 80), slug = slugify(str(b.slug, 100) || name);
     if (!name) throw new HttpError(400, "نام دسته الزامی است");
+    const [slugOwner] = await db.select({ id: blogCategories.id }).from(blogCategories).where(and(eq(blogCategories.slug, slug), sql`${blogCategories.id} <> ${id}`)).limit(1);
+    if (slugOwner) throw new HttpError(409, "این نشانی برای دستهٔ دیگری ثبت شده است");
     await db.transaction(async (tx) => {
       await tx.update(blogCategories).set({ name, slug, description: str(b.description, 500) || null, sortOrder: int(b.sortOrder ?? 0, 0, 10000), isActive: b.isActive !== false, updatedAt: new Date() }).where(eq(blogCategories.id, id));
       if (name !== old.name) await tx.update(blogPosts).set({ category: name, updatedAt: new Date() }).where(eq(blogPosts.category, old.name));
@@ -263,6 +282,8 @@ export const contentRoutes: Route[] = [
     }
     const name = str(b.name, 50), slug = slugify(str(b.slug, 100) || name);
     if (!name) throw new HttpError(400, "نام برچسب الزامی است");
+    const [slugOwner] = await db.select({ id: blogTags.id }).from(blogTags).where(and(eq(blogTags.slug, slug), sql`${blogTags.id} <> ${id}`)).limit(1);
+    if (slugOwner) throw new HttpError(409, "این نشانی برای برچسب دیگری ثبت شده است");
     const seo = { seoTitle: str(b.seoTitle, 160) || null, metaDescription: str(b.metaDescription, 320) || null, seoKeywords: str(b.seoKeywords, 500) || null, canonicalUrl: str(b.canonicalUrl, 500) || null };
     await db.transaction(async (tx) => {
       await tx.update(blogTags).set({ name, slug, ...seo, updatedAt: new Date() }).where(eq(blogTags.id, id));
