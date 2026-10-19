@@ -33,7 +33,14 @@ export function siteBase(raw: string, requestUrl?: string, requirePublicOrigin =
 
 export function seoMetadata(s: SettingsShape, input: { title: string; description: string; path: string; keywords?: string | string[]; imageId?: number | null; canonical?: string | null; type?: "website" | "article"; publishedTime?: string; modifiedTime?: string }): Metadata {
   const base = siteBase(s.siteUrl);
-  const canonical = input.canonical || new URL(input.path, base).toString();
+  const fallbackCanonical = new URL(input.path, base);
+  let canonical = fallbackCanonical.toString();
+  if (input.canonical?.trim()) {
+    try {
+      const candidate = new URL(input.canonical, base);
+      if (candidate.origin === base.origin && candidate.protocol === base.protocol) canonical = candidate.toString();
+    } catch { /* Invalid saved canonicals fall back to the current public URL. */ }
+  }
   const imageId = input.imageId || s.defaultOgImageId;
   const images = [{ url: new URL(imageId ? `/api/media/${imageId}` : "/images/home-harvest.jpg", base).toString(), alt: input.title }];
   return {

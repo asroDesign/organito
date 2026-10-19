@@ -93,8 +93,8 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const galleryIds = [...new Set([...(p.mainImageId ? [p.mainImageId] : []), ...imgs.map((image) => image.mediaId)])];
   const orgRows = ORG.filter(([k]) => org[k] && (k !== "certificate" || p.certifiedOrganic));
   const byId = (ids: number[]) => ids.map((id) => related.find((x) => x.id === id)).filter((x): x is (typeof related)[number] => !!x);
-  const rel = (p.relatedProductIds?.length ? byId(p.relatedProductIds) : related.filter((r) => r.id !== p.id)).filter((r) => r.id !== p.id).slice(0, 5);
-  const crossSells = byId(p.crossSellProductIds ?? []).filter((r) => r.id !== p.id).slice(0, 5);
+  const rel = (p.relatedProductIds?.length ? byId(p.relatedProductIds) : related.filter((r) => r.id !== p.id)).filter((r) => r.id !== p.id && r.inStock && !r.inquiryOnly).slice(0, 5);
+  const crossSells = byId(p.crossSellProductIds ?? []).filter((r) => r.id !== p.id && r.inStock && !r.inquiryOnly).slice(0, 5);
   const visibleSpecs = [...(p.specs ?? [])].filter((sp) => !sp.hidden).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const specGroups = Array.from(new Set(visibleSpecs.map((sp) => sp.group || "مشخصات اصلی")));
   const inquiryProduct = p.inquiryOnly || variants.some((variant) => variant.inquiryOnly);
@@ -116,7 +116,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         const price = listPrice - Math.round(listPrice * discount / 100);
         if (price > 0) schemaOffers.push({ price, available: variant.onHand - variant.reserved > 0 || p.allowBackorder });
       }
-    } else if (p.source === "central" && !(p.options?.length)) {
+    } else if (p.source === "central") {
       const price = p.basePrice - Math.round(p.basePrice * (baseFestival?.pct ?? 0) / 100);
       if (price > 0) schemaOffers.push({ price, available: p.onHand > p.reserved || p.allowBackorder });
     }

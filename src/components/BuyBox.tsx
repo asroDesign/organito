@@ -10,6 +10,7 @@ import { applicableQuantityTier, quantityTierPrice } from "@/lib/quantity-pricin
 import type { QuantityPriceTier } from "@/db/schema";
 import { ProductInquiryButton } from "./ProductInquiryButton";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
+import { SHIPPING_POLICY_TEXT } from "@/lib/shipping-policy";
 type PurchaseOption = { name: string; type: "text" | "select" | "checkbox" | "radio"; required: boolean; values: { label: string; price: number; priceType: "fixed" | "percent" }[] };
 
 export type OfferView = { id: number; sellerId: number; shopName: string; rating: number; city: string; price: number; listPrice: number; available: number; shippingCost: number; prepDays: number; warranty: string | null; isBuyBox: boolean; condition: string };
@@ -18,7 +19,7 @@ type Choice = { key: string; kind: "central" | "variant" | "offer"; id: number |
 
 const fa = (n: number) => n.toLocaleString("fa-IR");
 
-export function BuyBox({ product, variants, offers, options = [], purchaseOptions = [], festival, variantPromotions = {}, multiVendor, siteName, freeShippingOver, returnDays, compareAt = 0, compact, onAdded, customer = null }: {
+export function BuyBox({ product, variants, offers, options = [], purchaseOptions = [], festival, variantPromotions = {}, multiVendor, siteName, returnDays, compareAt = 0, compact, onAdded, customer = null }: {
   product: { id: number; nameFa: string; basePrice: number; source: string; available: number; active: boolean; partNumber: string; allowBackorder: boolean; inquiryOnly?: boolean; inventoryUnit?: string; quantityPriceTiers?: QuantityPriceTier[] };
   variants: VariantView[]; offers: OfferView[]; options?: { name: string; values: string[] }[]; purchaseOptions?: PurchaseOption[];
   festival?: { title: string; pct: number; color: string; endsAt: string } | null; variantPromotions?: Record<number, { title: string; pct: number; endsAt: string; kind: "festival" | "variant"; color?: string }>; multiVendor: boolean; siteName: string; freeShippingOver: number; returnDays: number; compareAt?: number; compact?: boolean; onAdded?: () => void; customer?: { name: string; phone: string } | null;
@@ -204,7 +205,7 @@ export function BuyBox({ product, variants, offers, options = [], purchaseOption
         {!compact && (
           <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 text-[11px] text-slate-600">
             <span className="flex items-center gap-1.5"><Clock className="h-4 w-4 text-emerald-600" />آماده‌سازی {fa(cur?.prep ?? 1)} روز کاری</span>
-            <span className="flex items-center gap-1.5"><Truck className="h-4 w-4 text-emerald-600" />{cur?.ship ? `ارسال ${fa(cur.ship)} ${currencyUnit()}` : `ارسال رایگان بالای ${fa(freeShippingOver / 1000000)} میلیون`}</span>
+            <span className="flex items-start gap-1.5"><Truck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />{SHIPPING_POLICY_TEXT}</span>
             <span className="flex items-center gap-1.5"><RotateCcw className="h-4 w-4 text-emerald-600" />{fa(returnDays)} روز ضمانت بازگشت</span>
             <span className="flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-emerald-600" />{cur?.warranty ?? "ضمانت اصالت"}</span>
           </div>

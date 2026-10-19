@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, ArrowLeft, BarChart3, Eye, ShieldCheck, ShoppingCart, TrendingUp } from "lucide-react";
+import { Activity, ArrowLeft, BarChart3, Eye, ShieldCheck, ShoppingCart, TrendingUp, CircleX, RotateCcw } from "lucide-react";
 import { requirePage } from "@/lib/auth";
 import { getAnalyticsReport } from "@/lib/analytics-report";
 import { Card, FeatureIntro, PageHeader, Stat, Table, Td } from "@/components/ui";
@@ -32,13 +32,15 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Se
         <Link href="/admin/analytics" className="btn-ghost w-full sm:w-auto">۳۰ روز اخیر</Link>
       </form>
     </Card>
-    <section className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+    <section className="grid grid-cols-2 gap-3 xl:grid-cols-8">
       <Stat label="بازدید صفحات" value={faNum(report.events.pageViews)} icon={Eye} tone="blue" hint="هر صفحه یک‌بار در هر نشست"/>
       <Stat label="نشست‌های بازدیدکننده" value={faNum(report.funnel.visits)} icon={ShieldCheck} tone="blue" hint="نشست یکتای کوتاه‌مدت"/>
       <Stat label="مشاهده محصول" value={faNum(report.events.productViews)} icon={BarChart3} tone="green" hint="هر محصول یک‌بار در هر نشست"/>
       <Stat label="افزودن به سبد" value={faNum(report.events.addToCart)} icon={ShoppingCart} tone="yellow" hint="تعداد رویدادها"/>
       <Stat label="شروع checkout" value={faNum(report.events.checkouts)} icon={Activity} tone="violet" hint="تعداد رویدادها"/>
       <Stat label="سفارش‌های پرداخت‌شده" value={faNum(report.events.paidOrders)} icon={TrendingUp} tone="green" hint="تعداد سفارش‌ها"/>
+      <Stat label="سفارش‌های لغوشده" value={faNum(report.events.cancelledOrders)} icon={CircleX} tone="yellow" hint="لغوشده؛ جدا از خرید موفق"/>
+      <Stat label="استردادها" value={faNum(report.events.refundedOrders)} icon={RotateCcw} tone="violet" hint="پرداخت‌های مستردشده"/>
     </section>
     <div className="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
     <Card title="قیف تبدیل"><div className="space-y-4">{steps.map((step, index) => <div key={step.label}><div className="mb-1.5 flex items-center justify-between gap-3 text-sm"><b>{step.label}</b><span className="text-slate-500">{faNum(step.value)} نشست <span className="mr-1 text-xs">({funnelPct(step.value)}٪)</span></span></div><div className="h-3 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${index === steps.length - 1 ? "bg-amber-400" : "bg-emerald-600"}`} style={{ width: `${report.funnel.visits ? Math.max(step.value ? 1 : 0, step.value * 100 / report.funnel.visits) : 0}%` }}/></div></div>)}<p className="border-t border-slate-100 pt-3 text-xs leading-6 text-slate-500">نرخ‌ها بر پایه نشست‌های یکتا محاسبه می‌شوند؛ هر نشست در هر مرحله یک‌بار شمرده می‌شود. خرید پرداخت‌شده با شناسه همان نشست به سفارش مرتبط می‌شود.</p></div></Card>

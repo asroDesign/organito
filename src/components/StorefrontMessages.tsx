@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Megaphone, Sparkles, Tag } from "lucide-react";
 import { Modal } from "@/components/Modal";
+import { SHIPPING_POLICY_TEXT } from "@/lib/shipping-policy";
 
 type Popup = { id: string; enabled: boolean; title: string; body: string; imageId: number; productIds: number[]; buttonLabel: string; delaySeconds: number; repeatHours: number };
 type Props = {
@@ -59,7 +60,7 @@ export function StorefrontMessages({ announcement, popups }: Props) {
     {announcement.enabled && announcement.text.trim() && <div role="region" aria-label="اعلان فروشگاه" className={`relative z-50 border-b ${tone}`}>
       <div className="mx-auto flex min-h-10 max-w-7xl items-center justify-center gap-2 px-4 py-2 text-center text-xs font-bold leading-6 sm:text-sm">
         <Megaphone className="size-4 shrink-0" aria-hidden="true" />
-        <span>{announcement.text}</span>
+        <span>{announcement.text}</span><span aria-hidden="true">·</span><span>{SHIPPING_POLICY_TEXT}</span>
         {announcementHref && <a href={announcementHref} className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2" target={announcementHref.startsWith("https://") ? "_blank" : undefined} rel={announcementHref.startsWith("https://") ? "noopener noreferrer" : undefined} aria-label="مشاهده جزئیات اعلان">
           <span className="hidden sm:inline">مشاهده</span><ArrowLeft className="size-3.5" />
         </a>}

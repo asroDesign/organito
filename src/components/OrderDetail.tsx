@@ -19,6 +19,7 @@ import { PaymentInfoBox } from "./PaymentInfoBox";
 import { getSettings } from "@/lib/settings";
 import { ShipmentTimeline, carrierMap } from "./ShipmentTimeline";
 import { activeCarriers } from "@/lib/marketing";
+import { SHIPPING_POLICY_TEXT } from "@/lib/shipping-policy";
 
 export async function OrderDetail({ id, user, view }: { id: number; user: SessionUser; view: "admin" | "customer" | "seller" }) {
   const [o] = await db.select().from(orders).where(eq(orders.id, id));
@@ -60,6 +61,7 @@ export async function OrderDetail({ id, user, view }: { id: number; user: Sessio
         {view === "admin" && user.permissions.includes("ORDERS_MANAGE") && ["pending_payment", "paid"].includes(o.status) && <ActionButton url={`/api/admin/orders/${o.id}/cancel`} className="btn-danger" confirm="لغو سفارش؟" prompt="دلیل:" promptKey="reason">لغو سفارش</ActionButton>}
         {view === "admin" && user.permissions.includes("PAYMENTS_MANAGE") && o.status === "pending_payment" && <AdminRecordPayment orderId={o.id} amount={o.total} />}
       </>} />
+      {o.fulfillmentType !== "pickup" && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium leading-6 text-amber-950">{SHIPPING_POLICY_TEXT}</p>}
       {o.fulfillmentType === "pickup" && <Card title="دریافت حضوری" className="border-amber-200 bg-amber-50/60"><div className="grid gap-3 sm:grid-cols-2"><div><div className="text-xs text-slate-500">مرکز دریافت</div><b>{o.pickupCenterName}</b><div className="text-sm text-slate-700">{o.address.city}، {o.address.address}</div>{pickupCenter?.latitude && pickupCenter.longitude && <a className="mt-1 inline-block text-xs font-bold text-amber-800 underline" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${pickupCenter.latitude}&mlon=${pickupCenter.longitude}#map=16/${pickupCenter.latitude}/${pickupCenter.longitude}`}>موقعیت مرکز روی نقشه</a>}</div><div><div className="text-xs text-slate-500">زمان مراجعه</div><b>{o.pickupDate ? jdate(new Date(`${o.pickupDate}T12:00:00+03:30`)) : "—"} · ساعت {o.pickupTime ?? "—"}</b><div className="mt-2 text-xs text-slate-500">کد تحویل را هنگام مراجعه اعلام کنید</div><div className="font-mono text-2xl font-black tracking-[0.3em]">{o.paymentStatus === "paid" ? o.pickupCode ?? "—" : "پس از پرداخت نمایش داده می‌شود"}</div><div className="mt-1 text-xs text-amber-900">وضعیت: {o.pickupStatus === "completed" ? "تحویل‌شده" : o.pickupStatus === "ready" ? "آماده تحویل" : "در انتظار آماده‌سازی"}</div></div></div></Card>}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -89,7 +91,7 @@ export async function OrderDetail({ id, user, view }: { id: number; user: Sessio
           })}
           <Card title="تاریخچه وضعیت">
             <ol className="relative space-y-3 border-r-2 border-slate-200 pr-4">
-              {history.map((h) => <li key={h.id} className="text-sm"><span className="absolute -right-[7px] mt-1.5 h-3 w-3 rounded-full bg-emerald-500" /><b>{ORDER_STATUS[h.status] ?? SHIPMENT_STATUS[h.status.replace("shipment:", "")] ?? h.status}</b> <span className="text-xs text-slate-400">{jdate(h.createdAt, true)}</span><div className="text-xs text-slate-500">{h.note}</div></li>)}
+              {history.map((h) => <li key={h.id} className="text-sm"><span className="absolute -right-[7px] mt-1.5 h-3 w-3 rounded-full bg-emerald-500" /><b>{ORDER_STATUS[h.status] ?? SHIPMENT_STATUS[h.status.replace("shipment:", "")] ?? h.status}</b> <span className="text-xs text-slate-400">{jdate(h.createdAt, true)}</span><div className="text-xs text-slate-500">{view === "customer" ? h.note?.replace(/بخشی از کالا با تأمین پس از سفارش رزرو شد/g, "سفارش برای پردازش آماده است") : h.note}</div></li>)}
             </ol>
           </Card>
           {trail.length > 0 && <Card title="Audit Trail"><ul className="space-y-1 text-xs">{trail.map((a) => <li key={a.id} className="flex justify-between gap-2 rounded bg-slate-50 px-2 py-1"><span dir="ltr">{a.action}</span><span className="truncate text-slate-500" dir="ltr">{JSON.stringify(a.newValue)?.slice(0, 80)}</span><span className="text-slate-400">{jdate(a.createdAt, true)}</span></li>)}</ul></Card>}

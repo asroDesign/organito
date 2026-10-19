@@ -7,11 +7,11 @@ import { activeFestivals } from "@/lib/marketing";
 import { categoriesWithCounts } from "@/lib/queries";
 import { CartCount } from "./client";
 import { Countdown } from "./Countdown";
-import { currencyUnit } from "@/lib/util";
 import { SiteBrand } from "./SiteBrand";
 import { getSiteMenu } from "@/lib/site-menus";
 import { SiteNavMenus, type PublicMenuItem } from "./SiteNavMenus";
 import { ThemeToggle } from "./ThemeToggle";
+import { SHIPPING_POLICY_TEXT } from "@/lib/shipping-policy";
 
 export async function SiteHeader() {
   const [u, fests, cats, st, headerMenu, mobileMenu] = await Promise.all([getUser(), activeFestivals(), categoriesWithCounts(), getSettings(), getSiteMenu("header").catch(() => null), getSiteMenu("mobile").catch(() => null)]);
@@ -34,7 +34,7 @@ export async function SiteHeader() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2">
           <div className="flex items-center gap-5">
             <span className="flex items-center gap-1.5"><BadgeCheck className="h-3.5 w-3.5 text-lime-300" />تضمین ارگانیک بودن محصولات</span>
-            <span className="flex items-center gap-1.5"><Truck className="h-3.5 w-3.5 text-lime-300" />ارسال رایگان خرید بالای {(st.freeShippingOver / 1000000).toLocaleString("fa-IR")} میلیون {currencyUnit()}</span>
+            <span className="flex items-center gap-1.5"><Truck className="h-3.5 w-3.5 shrink-0 text-lime-300" />{SHIPPING_POLICY_TEXT}</span>
             <span className="flex items-center gap-1.5"><RotateCcw className="h-3.5 w-3.5 text-lime-300" />{st.returnDays.toLocaleString("fa-IR")} روز مهلت بازگشت با تست آزمایشگاه</span>
           </div>
           <span className="flex items-center gap-1.5"><Headphones className="h-3.5 w-3.5 text-lime-300" />پشتیبانی <b dir="ltr">{st.supportPhone}</b> · {st.supportHours}</span>

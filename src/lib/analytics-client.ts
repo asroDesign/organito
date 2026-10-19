@@ -1,6 +1,6 @@
 "use client";
 
-export type AnalyticsEventType = "page_view" | "product_view" | "add_to_cart" | "checkout_started";
+export type AnalyticsEventType = "page_view" | "view_item" | "add_to_cart" | "begin_checkout";
 export type AnalyticsPageKey = "home" | "shop" | "product" | "blog" | "cart";
 
 const SESSION_KEY = "org-analytics-session";

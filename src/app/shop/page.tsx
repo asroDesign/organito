@@ -15,17 +15,46 @@ import { stripHtml, toSafeHtml } from "@/lib/html";
 
 const PER = 12;
 const SORTS: [string, string][] = [["relevance", "مرتبط‌ترین"], ["best", "پرفروش‌ترین"], ["new", "جدیدترین"], ["price_asc", "ارزان‌ترین"], ["price_desc", "گران‌ترین"], ["discount", "بیشترین تخفیف"]];
+type RawShopParams = Record<string, string | string[] | undefined>;
+const first = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
+function normalizeShopParams(raw: RawShopParams): ShopFilters {
+  const value = (key: string, max = 120) => (first(raw[key]) ?? "").trim().slice(0, max);
+  const number = (key: string, max: number) => { const rawValue = value(key, 16); return /^\d+$/.test(rawValue) && Number(rawValue) <= max ? rawValue : ""; };
+  const sort = value("sort", 24);
+  const auth = value("auth", 24);
+  const stock = value("stock", 8);
+  const productsValue = value("products", 800);
+  return {
+    q: value("q", 120), cat: number("cat", 2_000_000_000),
+    min: number("min", 1_000_000_000_000), max: number("max", 1_000_000_000_000),
+    page: number("page", 10_000), brand: value("brand", 80), make: value("make", 80),
+    auth: ["Original", "OEM", "Aftermarket"].includes(auth) ? auth : "",
+    stock: stock === "in" ? "in" : "", fest: first(raw.fest) === "1" ? "1" : "",
+    sort: SORTS.some(([key]) => key === sort) ? sort : "relevance",
+    products: [...new Set(productsValue.split(",").filter((id) => /^\d{1,10}$/.test(id)))].slice(0, 50).join(","),
+  };
+}
+function canonicalShopPath(params: ShopFilters) {
+  const query = new URLSearchParams();
+  for (const key of ["cat", "q", "brand", "make", "auth", "stock", "fest", "min", "max", "sort", "page", "products"] as const) {
+    const value = params[key];
+    if (value && (key !== "sort" || value !== "relevance")) query.set(key, value);
+  }
+  return `/shop${query.size ? `?${query}` : ""}`;
+}
 
-export async function generateMetadata({ searchParams }: { searchParams: Promise<ShopFilters> }): Promise<Metadata> {
-  const [sp, s] = await Promise.all([searchParams, getSettings()]);
+export async function generateMetadata({ searchParams }: { searchParams: Promise<RawShopParams> }): Promise<Metadata> {
+  const [raw, s] = await Promise.all([searchParams, getSettings()]);
+  const sp = normalizeShopParams(raw);
   const [cat] = sp.cat ? await db.select().from(categories).where(eq(categories.id, Number(sp.cat))).limit(1) : [];
   const title = cat?.seoTitle || (cat ? `خرید ${cat.name} ارگانیک و طبیعی` : s.shopSeoTitle);
   const description = cat?.metaDescription || (cat ? stripHtml(cat.description, 160) || `خرید اینترنتی ${cat.name} با تضمین کیفیت و ارسال مطمئن از ${s.siteName}.` : s.shopSeoDescription);
-  return seoMetadata(s, { title, description, keywords: cat?.seoKeywords || s.shopSeoKeywords, path: cat ? `/shop?cat=${cat.id}` : "/shop", canonical: cat?.canonicalUrl });
+  const hasCategoryFilters = !!(sp.q || sp.brand || sp.make || sp.auth || sp.stock || sp.fest || sp.min || sp.max || sp.page || sp.products || sp.sort !== "relevance");
+  return seoMetadata(s, { title, description, keywords: cat?.seoKeywords || s.shopSeoKeywords, path: canonicalShopPath(sp), canonical: cat && !hasCategoryFilters ? cat.canonicalUrl : null });
 }
 
-export default async function Shop({ searchParams }: { searchParams: Promise<ShopFilters> }) {
-  const sp = await searchParams;
+export default async function Shop({ searchParams }: { searchParams: Promise<RawShopParams> }) {
+  const sp = normalizeShopParams(await searchParams);
   const selectedProductIds = [...new Set((sp.products ?? "").split(",").map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 50);
   const filters: ShopFilters = { ...sp, ids: selectedProductIds.length ? selectedProductIds : undefined };
   const [items, cats, brands, makes, st] = await Promise.all([
@@ -38,6 +67,11 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Sho
   const cat = cats.find((c) => String(c.id) === sp.cat);
   const categoryFaqs = (cat?.faqs ?? []) as { question: string; answer: string }[];
   const base = siteBase(st.siteUrl);
+  const hasCategoryFilters = !!(sp.q || sp.brand || sp.make || sp.auth || sp.stock || sp.fest || sp.min || sp.max || sp.page || sp.products || sp.sort !== "relevance");
+  let canonicalUrl = new URL(canonicalShopPath(sp), base).toString();
+  if (cat?.canonical_url && !hasCategoryFilters) {
+    try { const candidate = new URL(cat.canonical_url, base); if (candidate.origin === base.origin) canonicalUrl = candidate.toString(); } catch { /* Keep the safe shop URL when the saved category canonical is invalid. */ }
+  }
   const href = (patch: Partial<ShopFilters>) => {
     const q = new URLSearchParams(Object.entries({ ...sp, page: undefined, ...patch }).filter(([, v]) => v) as [string, string][]);
     return `/shop${q.toString() ? `?${q}` : ""}`;
@@ -78,7 +112,7 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Sho
     <>
       <SiteHeader />
       {cat && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd({ "@context": "https://schema.org", "@graph": [
-        { "@type": "CollectionPage", name: cat.seo_title || cat.name, description: cat.meta_description || stripHtml(cat.description, 200), url: new URL(`/shop?cat=${cat.id}`, base).toString() },
+        { "@type": "CollectionPage", name: cat.seo_title || cat.name, description: cat.meta_description || stripHtml(cat.description, 200), url: canonicalUrl },
         ...(categoryFaqs.length ? [{ "@type": "FAQPage", mainEntity: categoryFaqs.map((faq) => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) }] : []),
       ] }) }} />}
       <div className="border-b bg-gradient-to-l from-emerald-50 to-white">

@@ -19,6 +19,22 @@ const nextConfig: NextConfig = {
     // after which every compile panics with `PoisonError` in turbopack_ctx.rs. Disabling it keeps dev stable.
     turbopackFileSystemCacheForDev: false,
   },
+  async redirects() {
+    const configured = process.env.NEXT_PUBLIC_SITE_URL || process.env.SITE_URL;
+    if (!configured) return [];
+    try {
+      const canonical = new URL(/^https?:\/\//i.test(configured) ? configured : `https://${configured}`);
+      if (canonical.protocol !== "https:" || !canonical.hostname.includes(".") || canonical.hostname === "localhost") return [];
+      const host = canonical.hostname.toLowerCase();
+      const alias = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+      const redirects: { source: string; destination: string; permanent: boolean; has: ({ type: "host"; value: string } | { type: "header"; key: string; value: string })[] }[] = [];
+      redirects.push({ source: "/:path*", has: [{ type: "host", value: alias }], destination: `${canonical.origin}/:path*`, permanent: true });
+      redirects.push({ source: "/:path*", has: [{ type: "host", value: host }, { type: "header", key: "x-forwarded-proto", value: "http" }], destination: `${canonical.origin}/:path*`, permanent: true });
+      return redirects;
+    } catch {
+      return [];
+    }
+  },
 };
 
 export default nextConfig;

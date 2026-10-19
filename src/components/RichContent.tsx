@@ -54,7 +54,12 @@ async function Shortcode({ code, rawAttrs }: { code: string; rawAttrs: string })
 
 /** Render sanitized rich HTML interleaved with allow-listed, server-rendered content blocks. */
 export async function RichContent({ content }: { content: string | null | undefined }) {
-  const source = toSafeHtml(content);
+  const source = toSafeHtml(content).replace(/\[product-category-products\s+([^\]]*)\]\s*\[\/product-category-products\]/gi, (_match, rawAttrs: string) => {
+    const legacy = attr(rawAttrs);
+    const category = legacy.category_id?.trim();
+    const limit = safeLimit(legacy.limit);
+    return category && /^\d{1,8}$/.test(category) ? `{{products category="${category}" limit="${limit}"}}` : "";
+  });
   const token = /\{\{(products|blog-carousel|video)\s+([^{}]*)\}\}/g;
   const chunks: { html?: string; code?: string; attrs?: string }[] = [];
   let cursor = 0;

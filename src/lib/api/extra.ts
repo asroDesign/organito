@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, categories, detailAccounts, discountCodes, incompleteCarts, journalLines, media, products, productVariants, productPriceHistory, sellers, smsTemplates, ticketDepartments, tickets, users, centralLoyaltyMembers } from "@/db/schema";
+import { accounts, categories, detailAccounts, discountCodes, incompleteCarts, journalLines, media, products, productVariants, productPriceHistory, sellers, smsTemplates, smsLogs, ticketDepartments, tickets, users, centralLoyaltyMembers } from "@/db/schema";
 import { requireApi, rateLimit, hashPassword, verifyPassword } from "../auth";
 import { audit } from "../audit";
 import { postJournal } from "../accounting";
@@ -79,6 +79,12 @@ export const extraRoutes: Route[] = [
     const action = str(b.action, 20);
     if (action !== "reminder" && action !== "discount") throw new HttpError(400, "نوع پیام نامعتبر است");
     if (!/^09\d{9}$/.test(row.phone)) throw new HttpError(400, "شماره موبایل مشتری معتبر نیست");
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [{ count: recentAttempts }] = await db.select({ count: sql<number>`count(*)::int` }).from(smsLogs).where(and(eq(smsLogs.phone, row.phone), inArray(smsLogs.event, ["cart_reminder", "cart_discount"]), gte(smsLogs.createdAt, since)));
+    if (Number(recentAttempts) >= 3 || (row.lastSmsAt && row.lastSmsAt >= since)) throw new HttpError(429, "برای این سبد در ۲۴ ساعت گذشته پیامک ارسال شده یا سقف تلاش روزانه پر شده است");
+    const [claimed] = await db.update(incompleteCarts).set({ lastSmsAt: new Date(), lastSmsType: action, lastSmsStatus: "sending", updatedAt: new Date() })
+      .where(and(eq(incompleteCarts.id, id), sql`(${incompleteCarts.lastSmsAt} IS NULL OR ${incompleteCarts.lastSmsAt} < ${since})`)).returning({ id: incompleteCarts.id });
+    if (!claimed) throw new HttpError(429, "برای این سبد در ۲۴ ساعت گذشته پیامک ارسال شده است");
     const settingsRow = await import("../settings").then((x) => x.getSettings());
     const url = `${settingsRow.siteUrl.replace(/\/$/, "")}/cart`;
     let code: string | undefined, discountCodeId: number | undefined;
@@ -94,7 +100,7 @@ export const extraRoutes: Route[] = [
     // It is not a marketing campaign, so customer campaign consent does not gate it.
     const result = await sendSms(action === "discount" ? "cart_discount" : "cart_reminder", row.phone, { name: row.customerName, url, ...(code ? { code } : {}) }, true);
     const sent = result.status === "sent" || result.status === "simulated" || result.status === "partial";
-    await db.update(incompleteCarts).set({ lastSmsType: action, lastSmsStatus: result.status, lastSmsAt: sent ? new Date() : row.lastSmsAt, discountCodeId: discountCodeId ?? row.discountCodeId, updatedAt: new Date() }).where(eq(incompleteCarts.id, id));
+    await db.update(incompleteCarts).set({ lastSmsType: action, lastSmsStatus: result.status, discountCodeId: discountCodeId ?? row.discountCodeId, updatedAt: new Date() }).where(eq(incompleteCarts.id, id));
     await audit(db, { userId: u.id, ...m }, `incomplete_cart.sms_${action}`, "incomplete_cart", id, null, { phone: row.phone, status: result.status, discountCodeId });
     return { status: result.status, code };
   } },

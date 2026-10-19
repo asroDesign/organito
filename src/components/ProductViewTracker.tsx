@@ -9,7 +9,7 @@ const faNum = (value: number) => value.toLocaleString("fa-IR");
 export function ProductViewTracker({ productId, showCount }: { productId: number; showCount: boolean }) {
   const [count, setCount] = useState(0);
   useEffect(() => {
-    trackAnalyticsEvent("product_view", productId, `/products/${productId}`);
+    trackAnalyticsEvent("view_item", productId, `/products/${productId}`);
     let sessionId = sessionStorage.getItem("product-view-session");
     if (!sessionId) {
       sessionId = typeof crypto !== "undefined" && "randomUUID" in crypto

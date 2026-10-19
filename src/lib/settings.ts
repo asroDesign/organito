@@ -124,7 +124,7 @@ export const DEFAULT_SETTINGS = {
   specialPopupRepeatHours: 24,
   footerScripts: "",
   returnDays: 10,
-  freeShippingOver: 2000000,
+  freeShippingOver: 5000000,
   reviewAutoApprove: 0,
   reviewRewardPoints: 10,
   loyaltyPointValue: 1000,

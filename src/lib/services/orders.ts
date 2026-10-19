@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, sql, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   orders, orderItems, sellerShipments, orderHistory, payments, products, productVariants, sellerOffers, sellers,
-  stockMovements, wallets, walletTransactions, users, discountCodes, discountUsages, carriers, referralAwards, incompleteCarts, loyaltyPointEntries, type Address,
+  stockMovements, wallets, walletTransactions, users, discountCodes, discountUsages, carriers, referralAwards, incompleteCarts, loyaltyPointEntries, analyticsEvents, type Address,
   affiliateProfiles, affiliateProgramSettings, pickupCenters,
 } from "@/db/schema";
 import { activeCarriers, activeFestivals, activeVariantDiscount, carrierCost, evaluateCode, festivalFor, safeDiscountPercent } from "../marketing";
@@ -193,15 +193,16 @@ export async function quoteCart(tx: DB, items: CartInput[], lock: boolean, opts:
   const active = groups.length && !opts.pickup ? await activeCarriers(tx) : [];
   for (const c of active) {
     let cost = 0;
-    if (!c.supportsFreightCollect) for (const group of groups) cost += await carrierCost(tx, c, city, group.weight, group.itemsTotal);
+    if (!c.supportsFreightCollect) for (const group of groups) cost += await carrierCost(tx, c, city, group.weight, itemsSubtotal);
     carrierOpts.push({ id: c.id, name: c.name, minDays: c.minDays, maxDays: c.maxDays, cost, supportsFreightCollect: c.supportsFreightCollect });
   }
-  const chosen = carrierOpts.find((c) => c.id === opts.carrierId) ?? carrierOpts.slice().sort((a, b) => a.cost - b.cost)[0];
+  const chosen = carrierOpts.find((c) => c.id === opts.carrierId);
   const freightCollect = !!chosen?.supportsFreightCollect;
+  if (!chosen) for (const group of groups) group.shippingCost = 0;
   if (chosen) {
     const carrier = active.find((c) => c.id === chosen.id)!;
     carrierId = carrier.id;
-    for (const group of groups) group.shippingCost = freightCollect ? 0 : await carrierCost(tx, carrier, city, group.weight, group.itemsTotal);
+    for (const group of groups) group.shippingCost = freightCollect ? 0 : await carrierCost(tx, carrier, city, group.weight, itemsSubtotal);
     if (central) central.name = `${s.senderName} — ${carrier.name}`;
   }
   const sellerShippingTotal = groups.filter((g) => g.sellerId).reduce((a, g) => a + g.shippingCost, 0);
@@ -335,15 +336,10 @@ export async function placeOrder(ctx: Ctx & { userId: number }, items: CartInput
         if (sel) await notify(tx, sel.userId, `سفارش جدید ${order.number}`, `${g.lines.length} قلم برای آماده‌سازی`, `/seller/orders/${order.id}`);
       }
     }
-    const hasBackorder = q.lines.some((line) => line.allowBackorder && line.available < line.qty);
-    await tx.insert(orderHistory).values({ orderId: order.id, status: "pending_payment", note: hasBackorder ? "سفارش ثبت شد؛ بخشی از کالا با تأمین پس از سفارش رزرو شد" : "سفارش ثبت شد و موجودی رزرو گردید", userId: ctx.userId });
+    await tx.insert(orderHistory).values({ orderId: order.id, status: "pending_payment", note: "سفارش ثبت شد و برای پردازش آماده است", userId: ctx.userId });
     await audit(tx, ctx, "order.create", "order", order.id, null, { number: order.number, total: order.total, items: items.length });
     return { order, fresh: true };
   });
-  if (result.fresh) {
-    const [u] = await db.select().from(users).where(eq(users.id, ctx.userId));
-    if (u) void sendSms("order_created", u.phone, { name: u.name, order: result.order.number });
-  }
   if(result.order.total===0&&result.order.status==="pending_payment"){await payOrder(ctx,result.order.id,`credit:${result.order.id}`,false,{method:"credit"});const [paid]=await db.select().from(orders).where(eq(orders.id,result.order.id));return paid;}
   return result.order;
 }
@@ -403,6 +399,7 @@ export async function payOrder(ctx: Ctx & { userId: number }, orderId: number, i
     if (o.discount > 0) lines.push({ code: "5301", debit: o.discount, description: `تخفیف سفارش ${o.number}${o.discountCode ? ` (کد ${o.discountCode})` : ""}` });
     const entry = await postJournal(tx, `فروش سفارش ${o.number}`, lines, { type: "order", id: o.id }, ctx.userId);
     const [upd] = await tx.update(orders).set({ status: "paid", paymentStatus: "paid", paymentEntryId: entry?.id ?? null, updatedAt: new Date() }).where(eq(orders.id, o.id)).returning();
+    if (o.analyticsSessionId) await tx.insert(analyticsEvents).values({ eventId: `purchase-order-${o.id}`, sessionId: o.analyticsSessionId, eventType: "purchase", pageKey: "cart", source: o.attribution?.source || "direct", medium: o.attribution?.utmMedium ?? null, campaign: o.attribution?.utmCampaign ?? null }).onConflictDoNothing({ target: analyticsEvents.eventId });
     if (o.recoveryCartId) await tx.update(incompleteCarts).set({ status: "completed", updatedAt: new Date() }).where(eq(incompleteCarts.id, o.recoveryCartId));
     const METHOD_FA: Record<string, string> = { gateway: "درگاه اینترنتی", card_to_card: "کارت به کارت", bank_transfer: "حواله بانکی", cash: "نقدی", pos: "کارتخوان" };
     await tx.insert(orderHistory).values({ orderId: o.id, status: "paid", note: `پرداخت موفق (${METHOD_FA[pay.method] ?? pay.method}) - کد ${pay.refCode}${pay.trackingCode ? ` - پیگیری ${pay.trackingCode}` : ""}`, userId: ctx.userId });
@@ -434,7 +431,10 @@ export async function payOrder(ctx: Ctx & { userId: number }, orderId: number, i
   });
   if (out.order) {
     const [u] = await db.select().from(users).where(eq(users.id, out.order.customerId));
-    if (u) void sendSms("payment_success", u.phone, { order: out.order.number, amount: out.order.total });
+    if (u) {
+      void sendSms("order_created", u.phone, { name: u.name, order: out.order.number, shop: "" });
+      void sendSms("payment_success", u.phone, { order: out.order.number, amount: out.order.total });
+    }
   }
   return out;
 }

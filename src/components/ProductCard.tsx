@@ -19,7 +19,7 @@ export function ProductCard({ p }: { p: ShopProduct }) {
         <div className="absolute left-2 top-2 z-10 flex flex-col items-center gap-1"><ProductCompareButton productId={p.id}/>{p.discountPct > 0 && p.inStock && <span className="grid size-9 place-items-center rounded-full bg-rose-500 text-[10px] font-black text-white shadow-lg">{faNum(p.discountPct)}٪</span>}</div>
         <div className="absolute bottom-2 right-2 z-10"><FavoriteButton productId={p.id}/></div>
         {p.inquiryOnly && <span className="absolute bottom-2 left-2 rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-amber-950">استعلام تلفنی</span>}
-        {!p.inquiryOnly && !p.inStock && <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-slate-900/70 py-1.5 text-center text-xs font-bold text-white">ناموجود — قابل سفارش تأمین</span>}
+        {!p.inquiryOnly && !p.inStock && <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-slate-900/70 py-1.5 text-center text-xs font-bold text-white">ناموجود</span>}
         {!p.inquiryOnly && <div className="absolute inset-x-2 bottom-2 translate-y-2 opacity-100 transition md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100"><QuickViewButton id={p.id} /></div>}
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-3.5">

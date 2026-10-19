@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { carrierRates, carriers, discountCodes, discountUsages, festivals, users, variantScheduledDiscounts } from "@/db/schema";
 import type { DB } from "./types";
+import { FREE_POSTAL_SHIPPING_THRESHOLD, isPostalCarrier } from "./shipping-policy";
 
 export type Festival = typeof festivals.$inferSelect;
 export type Carrier = typeof carriers.$inferSelect;
@@ -55,7 +56,7 @@ export async function activeCarriers(tx: DB = db) {
 
 /** Shipping cost for a carrier by destination city and weight (grams). City-specific rate > generic rate > base + per-kg formula. */
 export async function carrierCost(tx: DB, c: Carrier, city: string, weight: number, itemsTotal: number) {
-  if (c.freeThreshold > 0 && itemsTotal >= c.freeThreshold) return 0;
+  if (isPostalCarrier(c) && itemsTotal > FREE_POSTAL_SHIPPING_THRESHOLD) return 0;
   const rates = await tx.select().from(carrierRates).where(eq(carrierRates.carrierId, c.id));
   const inRange = rates.filter((r) => weight >= r.minWeight && weight <= r.maxWeight);
   const norm = (s: string | null) => (s ?? "").trim().replace(/ي/g, "ی").replace(/ك/g, "ک");

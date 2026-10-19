@@ -10,6 +10,7 @@ import type { PaymentGatewayOption, GatewayId } from "@/lib/payment-gateways";
 import { toman } from "@/lib/util";
 import { CustomerIdentityForm, type CustomerIdentity } from "./CustomerIdentityForm";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
+import { SHIPPING_POLICY_TEXT } from "@/lib/shipping-policy";
 
 const t = (n: number) => toman(n);
 const keyOf = (i: { productId: number; offerId: number | null; variantId: number | null; selectedOptions?: Record<string, string | string[]> }) => `${i.productId}:${i.offerId ?? 0}:${i.variantId ?? 0}:${JSON.stringify(i.selectedOptions ?? {})}`;
@@ -20,7 +21,7 @@ type PickupCenter = { id:number; name:string; slug:string; city:string; address:
 const tehranDate = (offset:number) => { const now=new Date(); const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now); const date=new Date(`${parts.find(x=>x.type==="year")!.value}-${parts.find(x=>x.type==="month")!.value}-${parts.find(x=>x.type==="day")!.value}T12:00:00Z`);date.setUTCDate(date.getUTCDate()+offset);return date.toISOString().slice(0,10) };
 const pickupDatesFor=(center:PickupCenter|null)=>Array.from({length:14},(_,index)=>tehranDate(index+1)).filter(date=>{const day=new Date(`${date}T12:00:00Z`).getUTCDay();return center?.openingHours.some(hour=>hour.day===day&&!hour.closed)});
 const firstPickupTime=(center:PickupCenter|null,date:string)=>{if(!center)return "";const day=new Date(`${date}T12:00:00Z`).getUTCDay(),hours=center.openingHours.find(hour=>hour.day===day&&!hour.closed);if(!hours)return "";return Array.from({length:48},(_,index)=>`${String(Math.floor(index/2)).padStart(2,"0")}:${index%2?"30":"00"}`).find(time=>time>=hours.open&&time<hours.close)??""};
-export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[], paymentGateway="zarinpal", paymentGateways=[], manualPaymentEnabled=true, initialProfile }: { loggedIn: boolean; defaultName: string; defaultPhone: string; savedAddresses?:SavedAddress[]; paymentGateway?: string; paymentGateways?: PaymentGatewayOption[]; manualPaymentEnabled?: boolean; initialProfile?:CustomerIdentity }) {
+export function CartView({ loggedIn, userId = null, defaultName, defaultPhone, savedAddresses=[], paymentGateway="zarinpal", paymentGateways=[], manualPaymentEnabled=true, initialProfile }: { loggedIn: boolean; userId?: number | null; defaultName: string; defaultPhone: string; savedAddresses?:SavedAddress[]; paymentGateway?: string; paymentGateways?: PaymentGatewayOption[]; manualPaymentEnabled?: boolean; initialProfile?:CustomerIdentity }) {
   const cart = useCart();
   const router = useRouter();
   const recoveryKey = useRef(uid());
@@ -43,6 +44,7 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
   const [snapOffer, setSnapOffer] = useState<{ eligible: boolean; titleMessage: string; description: string } | null>(null);
   const [checkingSnap, setCheckingSnap] = useState(false);
   const [selectedAddress,setSelectedAddress]=useState<SavedAddress|null>(savedAddresses.find(a=>a.isDefault)??savedAddresses[0]??null);
+  const [checkoutPrefsLoaded,setCheckoutPrefsLoaded]=useState(false);
   const [addressModal,setAddressModal]=useState(false);
   const [savingAddress,setSavingAddress]=useState(false);
   const [addressError,setAddressError]=useState("");
@@ -56,6 +58,21 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
   const [pickupCenterId,setPickupCenterId]=useState<number|null>(null);
   const [pickupDate,setPickupDate]=useState(tehranDate(1));
   const [pickupTime,setPickupTime]=useState("");
+  useEffect(()=>{
+    try {
+      const raw=sessionStorage.getItem("org-checkout-preferences-v1");
+      if(raw){const value=JSON.parse(raw) as {userId:number|null;fulfillmentType?:string;carrierId?:number|null;freightCollect?:boolean;payMethod?:string;selectedGateway?:string;selectedAddressId?:number|null};
+        if(value.fulfillmentType==="delivery"||value.fulfillmentType==="pickup")setFulfillmentType(value.fulfillmentType);
+        if(Number.isInteger(value.carrierId))setCarrierId(value.carrierId!);
+        setFreightCollect(value.freightCollect===true);
+        if(value.payMethod==="gateway"||value.payMethod==="manual")setPayMethod(value.payMethod);
+        if(paymentGateways.some(gateway=>gateway.id===value.selectedGateway))setSelectedGateway(value.selectedGateway as GatewayId);
+        if(userId!==null&&value.userId===userId&&Number.isInteger(value.selectedAddressId)){const address=savedAddresses.find(item=>item.id===value.selectedAddressId);if(address)setSelectedAddress(address)}
+      }
+    } catch { /* Invalid or unavailable browser storage keeps server defaults. */ }
+    setCheckoutPrefsLoaded(true);
+  },[]);
+  useEffect(()=>{if(!checkoutPrefsLoaded)return;try{sessionStorage.setItem("org-checkout-preferences-v1",JSON.stringify({userId,fulfillmentType,carrierId,freightCollect,payMethod,selectedGateway,selectedAddressId:userId!==null?selectedAddress?.id??null:null}))}catch{/* Storage is optional; checkout remains usable without it. */}},[checkoutPrefsLoaded,userId,fulfillmentType,carrierId,freightCollect,payMethod,selectedGateway,selectedAddress]);
   useEffect(()=>{void api<PickupCenter[]>("/api/pickup-centers","GET").then(rows=>{setPickupCenters(rows);const first=rows[0]??null;setPickupCenterId(first?.id??null);const date=pickupDatesFor(first)[0]??tehranDate(1);setPickupDate(date);setPickupTime(firstPickupTime(first,date))}).catch(()=>setPickupCenters([]))},[]);
   useEffect(() => { const t = setTimeout(() => setCityQ(city), 500); return () => clearTimeout(t); }, [city]);
   useEffect(() => {
@@ -107,6 +124,9 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
   const pickupDay = pickupDate ? new Date(`${pickupDate}T12:00:00Z`).getUTCDay() : -1;
   const pickupHours = selectedPickupCenter?.openingHours.find((hour) => hour.day === pickupDay && !hour.closed);
   const pickupTimes = pickupHours ? Array.from({ length: 48 }, (_, index) => `${String(Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "00"}`).filter((time) => time >= pickupHours.open && time < pickupHours.close) : [];
+  const missingDeliveryCarrier = fulfillmentType === "delivery" && !!quote?.lines.some((line) => line.ok) && (!quote.carriers.length || !quote.carriers.some((carrier) => carrier.id === carrierId && (!freightCollect || carrier.supportsFreightCollect)));
+  const missingPaymentMethod = payMethod === "gateway" && !visibleGateways.some((gateway) => gateway.id === selectedGateway);
+  const invalidPickup = fulfillmentType === "pickup" && (!pickupEligible || !pickupCenterId || !pickupDate || !pickupTime);
   const pickupDates = Array.from({ length: 14 }, (_, index) => tehranDate(index + 1)).filter((date) => { const day = new Date(`${date}T12:00:00Z`).getUTCDay(); return selectedPickupCenter?.openingHours.some((hour) => hour.day === day && !hour.closed); });
   const setQty = (it: CartItem, q: number) => writeCart(cart.map((c) => (keyOf(c) === keyOf(it) ? { ...c, qty: Math.max(1, Math.min(100, q)) } : c)));
   const remove = (k: string) => writeCart(cart.filter((c) => keyOf(c) !== k));
@@ -123,7 +143,7 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
           <section key={g.key} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <header className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-3 text-sm">
               <b className="flex items-center gap-2"><Truck className="h-4 w-4 text-emerald-600" />مرسوله: {g.name}</b>
-              <span className="text-xs text-slate-500">ارسال {t(g.shippingCost)} · آماده‌سازی {g.prepDays.toLocaleString("fa-IR")} روز · {g.packages.toLocaleString("fa-IR")} بسته · {(g.weight / 1000).toLocaleString("fa-IR")} کیلوگرم</span>
+              <span className="text-xs text-slate-500">ارسال {fulfillmentType==="delivery"&&carrierId===null?"پس از انتخاب شرکت پستی":t(g.shippingCost)} · آماده‌سازی {g.prepDays.toLocaleString("fa-IR")} روز · {g.packages.toLocaleString("fa-IR")} بسته · {(g.weight / 1000).toLocaleString("fa-IR")} کیلوگرم</span>
             </header>
             <ul className="divide-y">
               {g.lines.map((l) => {
@@ -148,7 +168,7 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
                         {(l.variantTitle || Object.keys(l.attrs).length > 0) && (
                           <div className="flex flex-wrap gap-1.5 text-[11px]">{Object.keys(l.attrs).length ? Object.entries(l.attrs).map(([k, v]) => <span key={k} className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800 ring-1 ring-amber-200">{k}: <b>{v}</b></span>) : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800 ring-1 ring-amber-200">{l.variantTitle}</span>}</div>
                         )}
-                        <div className="text-[11px] text-slate-500">فروشنده: <b className="text-slate-700">{l.sellerName}</b>{l.warranty && <> · {l.warranty}</>}{l.ok && <> · <span className={l.allowBackorder && l.available < l.qty ? "font-bold text-amber-700" : l.available <= 3 ? "font-bold text-rose-600" : "text-emerald-600"}>{l.allowBackorder && l.available < l.qty ? "تأمین پس از سفارش" : l.available <= 3 ? `فقط ${l.available.toLocaleString("fa-IR")} عدد باقی مانده` : "موجود در انبار"}</span></>}</div>
+                        <div className="text-[11px] text-slate-500">فروشنده: <b className="text-slate-700">{l.sellerName}</b>{l.warranty && <> · {l.warranty}</>}{l.ok && <span className={`mr-1 ${l.available <= 3 && l.available > 0 ? "font-bold text-rose-600" : "text-emerald-600"}`}>{l.available > 0 ? `${l.available.toLocaleString("fa-IR")} عدد در دسترس` : "قابل خرید"}</span>}</div>
                         {l.festivalPct > 0 && <div className="text-[11px] font-bold text-rose-600">🔥 {l.festivalTitle} — {l.festivalPct.toLocaleString("fa-IR")}٪ تخفیف {l.promotionKind === "variant" ? "تنوع" : "جشنواره"}</div>}
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                           {item ? (
@@ -178,12 +198,12 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
                 );
               })}
             </ul>
-            <footer className="flex justify-between bg-slate-50/60 px-4 py-2 text-xs text-slate-600"><span>جمع اقلام: {t(g.itemsTotal)}</span><span>هزینه ارسال این فروشنده: {t(g.shippingCost)}</span></footer>
+            <footer className="flex justify-between bg-slate-50/60 px-4 py-2 text-xs text-slate-600"><span>جمع اقلام: {t(g.itemsTotal)}</span><span>هزینه ارسال این فروشنده: {fulfillmentType==="delivery"&&carrierId===null?"در انتظار انتخاب شرکت":t(g.shippingCost)}</span></footer>
           </section>
         ))}
       </div>
       <aside className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-4 lg:sticky lg:top-36">
-        <section className="space-y-2 border-b border-slate-100 pb-4"><b className="text-sm">روش دریافت سفارش</b><div className="grid gap-2 sm:grid-cols-2"><label className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm ${fulfillmentType==="delivery"?"border-emerald-500 bg-emerald-50":"border-slate-200"}`}><input type="radio" name="fulfillment" checked={fulfillmentType==="delivery"} onChange={()=>{setFulfillmentType("delivery");setCarrierId(null)}}/><Truck className="size-4"/>ارسال به آدرس</label><label className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm ${fulfillmentType==="pickup"?"border-amber-500 bg-amber-50":"border-slate-200"} ${!pickupEligible?"opacity-50":""}`}><input type="radio" name="fulfillment" checked={fulfillmentType==="pickup"} disabled={!pickupEligible||!pickupCenters.length} onChange={()=>{setFulfillmentType("pickup");setCarrierId(null);setFreightCollect(false)}}/><Store className="size-4"/>دریافت حضوری</label></div>{!pickupCenters.length&&<p className="text-[11px] text-slate-500">مرکز دریافت حضوری در حال حاضر تعریف نشده است.</p>}{quote?.groups.some(group=>group.sellerId!==null)&&<p className="text-[11px] text-amber-700">دریافت حضوری فقط برای کالاهای انبار مرکزی فعال است؛ سفارش‌های فروشندگان جداگانه ارسال می‌شوند.</p>}</section>
+        <section className="space-y-2 border-b border-slate-100 pb-4"><b className="text-sm">روش دریافت سفارش</b><div className="grid gap-2 sm:grid-cols-2"><label className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm ${fulfillmentType==="delivery"?"border-emerald-500 bg-emerald-50":"border-slate-200"}`}><input type="radio" name="fulfillment" checked={fulfillmentType==="delivery"} onChange={()=>{setFulfillmentType("delivery");setCarrierId(null)}}/><Truck className="size-4"/>ارسال به آدرس</label><label className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm ${fulfillmentType==="pickup"?"border-amber-500 bg-amber-50":"border-slate-200"} ${!pickupEligible?"opacity-50":""}`}><input type="radio" name="fulfillment" checked={fulfillmentType==="pickup"} disabled={!pickupEligible||!pickupCenters.length} onChange={()=>{setFulfillmentType("pickup");setCarrierId(null);setFreightCollect(false)}}/><Store className="size-4"/>دریافت حضوری</label></div>{fulfillmentType==="delivery"&&<p className="text-[11px] leading-5 text-slate-500">{SHIPPING_POLICY_TEXT}</p>}{!pickupCenters.length&&<p className="text-[11px] text-slate-500">مرکز دریافت حضوری در حال حاضر تعریف نشده است.</p>}{quote?.groups.some(group=>group.sellerId!==null)&&<p className="text-[11px] text-amber-700">دریافت حضوری فقط برای کالاهای انبار مرکزی فعال است؛ سفارش‌های فروشندگان جداگانه ارسال می‌شوند.</p>}</section>
         {fulfillmentType==="delivery"&&loggedIn&&<section className="space-y-3 border-b border-slate-100 pb-4">
           <div className="flex items-center justify-between"><b className="flex items-center gap-2"><MapPin className="size-4 text-emerald-700"/>آدرس ارسال</b><button type="button" className="text-xs font-bold text-emerald-700" onClick={()=>{setAddressError("");setAddressModal(true)}}><PlusCircle className="ml-1 inline size-4"/>افزودن آدرس</button></div>
           {addresses.length>0&&<select className="input" value={selectedAddress?.id??""} onChange={e=>{const a=addresses.find(x=>x.id===Number(e.target.value))??null;setSelectedAddress(a);setCarrierId(null);setFreightCollect(false);if(a){setCity(a.city);setCityQ(a.city)}}}>{addresses.map(a=><option key={a.id} value={a.id}>{a.title} — {a.city}{a.isDefault?" (پیش‌فرض)":""}</option>)}</select>}
@@ -198,14 +218,14 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
           <div className="space-y-2 text-sm">
             <Row k="جمع اقلام" v={t(quote.itemsSubtotal)} />
             <Row k="ارسال فروشندگان" v={fulfillmentType==="pickup"?"دریافت حضوری":t(quote.sellerShippingTotal)} />
-            <Row k={fulfillmentType==="pickup"?"دریافت از مرکز":quote.freightCollect?"ارسال (پس‌کرایه)":"ارسال انبار مرکزی"} v={fulfillmentType==="pickup"?"رایگان":quote.freightCollect?"پس‌کرایه؛ پرداخت به شرکت پستی":t(quote.centralShipping)} />
+            <Row k={fulfillmentType==="pickup"?"دریافت از مرکز":quote.freightCollect?"ارسال (پس‌کرایه)":"ارسال انبار مرکزی"} v={fulfillmentType==="pickup"?"رایگان":quote.freightCollect?"پس‌کرایه؛ پرداخت به شرکت پستی":fulfillmentType==="delivery"&&carrierId===null?"در انتظار انتخاب شرکت پستی":t(quote.centralShipping)} />
             <Row k="مالیات" v={t(quote.tax)} />
             {quote.festivalDiscount > 0 && <Row k="تخفیف جشنواره" v={`- ${t(quote.festivalDiscount)}`} />}
             {quote.variantDiscount > 0 && <Row k="تخفیف زمان‌دار تنوع‌ها" v={`- ${t(quote.variantDiscount)}`} />}
             {quote.codeDiscount > 0 && <Row k={`کد تخفیف (${quote.code?.code})`} v={`- ${t(quote.codeDiscount)}`} />}
             {quote.creditAmount>0&&<Row k="کارت هدیه / کیف پول" v={`- ${t(quote.creditAmount)}`}/>}
             <div className="flex justify-between border-t pt-2 text-base font-extrabold"><span>مبلغ نهایی</span><span className="text-emerald-700">{t(quote.finalTotal)}</span></div>
-            {quote.carriers.length>0&&carrierId===null&&<p className="text-[11px] text-amber-700">مبلغ نمایش‌داده‌شده برآوردی است؛ هزینه ارسال پس از انتخاب شرکت پستی نهایی می‌شود.</p>}
+            {fulfillmentType==="delivery"&&carrierId===null&&<p className="text-[11px] text-amber-700">روش ارسال را انتخاب کنید تا هزینه و مبلغ نهایی سفارش محاسبه شود.</p>}
             <p className="text-[11px] text-slate-400">قیمت و موجودی نهایی هنگام ثبت در سرور اعتبارسنجی می‌شود.</p>
           </div>
         )}
@@ -224,10 +244,10 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
           <form className="space-y-2" onSubmit={async (e) => {
             e.preventDefault();
             if(fulfillmentType==="delivery"&&!selectedAddress){setAddressError("ابتدا آدرس ارسال را انتخاب کنید");setAddressModal(true);return;}
-            if(fulfillmentType==="delivery"&&quote?.lines.some(l=>l.ok)&&(!quote.carriers.length||!quote.carriers.some(c=>c.id===carrierId&&(!freightCollect||c.supportsFreightCollect)))){toast("ابتدا شرکت پستی و نوع ارسال معتبر را انتخاب کنید",false);return;}
-            if(fulfillmentType==="pickup"&&(!pickupEligible||!pickupCenterId||!pickupDate||!pickupTime)){toast("مرکز، روز و ساعت دریافت را انتخاب کنید",false);return;}
+            if(missingDeliveryCarrier){toast("ابتدا شرکت پستی و نوع ارسال معتبر را انتخاب کنید",false);return;}
+            if(invalidPickup){toast("مرکز، روز و ساعت دریافت را انتخاب کنید",false);return;}
             if(requestOfficialInvoice&&!requiredInvoiceProfileComplete()){setProfileModal(true);toast("برای صدور فاکتور رسمی، اطلاعات صورتحساب را در پروفایل کامل کنید",false);return;}
-            trackAnalyticsEvent("checkout_started", undefined, "/cart");
+            trackAnalyticsEvent("begin_checkout", undefined, "/cart");
             setPlacing(true);
             try {
               const r = await api<{ id: number;paid:boolean }>("/api/orders", "POST", { items: cart.map(({ productId, offerId, variantId, qty, selectedOptions }) => ({ productId, offerId, variantId, qty, selectedOptions })), address: fulfillmentType==="delivery"&&selectedAddress?{fullName:selectedAddress.receiverName,phone:selectedAddress.receiverPhone,city:selectedAddress.city,address:selectedAddress.address,postalCode:selectedAddress.postalCode??"",latitude:selectedAddress.latitude??"",longitude:selectedAddress.longitude??""}:{fullName:defaultName,phone:defaultPhone,city:"",address:"",postalCode:""}, fulfillmentType, pickupCenterId:fulfillmentType==="pickup"?pickupCenterId:null,pickupDate:fulfillmentType==="pickup"?pickupDate:null,pickupTime:fulfillmentType==="pickup"?pickupTime:null, idempotencyKey: idem.current, recoveryKey: recoveryKey.current, code: quote?.code?.ok ? code : "", carrierId:fulfillmentType==="delivery"?carrierId:null, freightCollect:fulfillmentType==="delivery"&&freightCollect, requestOfficialInvoice, officialInvoiceType });
@@ -256,7 +276,11 @@ export function CartView({ loggedIn, defaultName, defaultPhone, savedAddresses=[
               {!visibleGateways.length && !manualPaymentEnabled && !checkingTorob && <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">در حال حاضر روش پرداختی فعال نیست.</div>}
             </div>
             {quote && !quote.valid && <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">برخی اقلام سبد قابل خرید نیستند؛ آن‌ها را اصلاح یا حذف کنید.</div>}
-        <button disabled={placing || loading || !quote?.valid || (fulfillmentType==="delivery"&&!selectedAddress) || (fulfillmentType==="pickup"&&(!pickupEligible||!pickupCenterId||!pickupDate||!pickupTime)) || (payMethod === "gateway" && !visibleGateways.some((gateway) => gateway.id === selectedGateway)) || (fulfillmentType==="delivery"&&Boolean(quote?.lines.some(l=>l.ok)&&(!quote.carriers.length||!quote.carriers.some(c=>c.id===carrierId&&(!freightCollect||c.supportsFreightCollect)))))} className="btn-primary w-full">{placing && <Loader2 className="h-4 w-4 animate-spin" />}{payMethod === "gateway" ? "ثبت سفارش و پرداخت" : "ثبت سفارش"}{quote?.valid ? ` — ${quote.finalTotal.toLocaleString("fa-IR")} تومان` : ""}</button>
+        {!selectedAddress&&fulfillmentType==="delivery"&&<p className="text-center text-xs font-bold text-amber-800">برای ادامه، آدرس ارسال را انتخاب یا ثبت کنید؛ با زدن دکمه، فرم آدرس باز می‌شود.</p>}
+        {(fulfillmentType==="pickup"||!!selectedAddress)&&missingPaymentMethod&&<p className="text-center text-xs font-bold text-rose-700">درگاه انتخاب‌شده در دسترس نیست؛ روش پرداخت دیگری انتخاب کنید.</p>}
+        {fulfillmentType==="delivery"&&!!selectedAddress&&missingDeliveryCarrier&&<p className="text-center text-xs font-bold text-amber-800">برای ادامه، یک شرکت پستی فعال را انتخاب کنید.</p>}
+        {fulfillmentType==="pickup"&&invalidPickup&&<p className="text-center text-xs font-bold text-amber-800">برای ادامه، مرکز، روز و ساعت دریافت را انتخاب کنید.</p>}
+        <button disabled={placing || loading || !quote?.valid || (fulfillmentType==="pickup"&&invalidPickup) || (!!selectedAddress&&missingDeliveryCarrier) || ((fulfillmentType==="pickup"||!!selectedAddress)&&missingPaymentMethod)} className="btn-primary w-full">{placing && <Loader2 className="h-4 w-4 animate-spin" />}{payMethod === "gateway" ? "ثبت سفارش و پرداخت" : "ثبت سفارش"}{quote?.valid ? ` — ${quote.finalTotal.toLocaleString("fa-IR")} تومان` : ""}</button>
           </form>
         )}
       </aside>
