@@ -20,7 +20,7 @@ export function ProductCard({ p }: { p: ShopProduct }) {
         <div className="absolute bottom-2 right-2 z-10"><FavoriteButton productId={p.id}/></div>
         {p.inquiryOnly && <span className="absolute bottom-2 left-2 rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-amber-950">استعلام تلفنی</span>}
         {!p.inquiryOnly && !p.inStock && <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-slate-900/70 py-1.5 text-center text-xs font-bold text-white">ناموجود</span>}
-        {!p.inquiryOnly && <div className="absolute inset-x-2 bottom-2 translate-y-2 opacity-100 transition md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100"><QuickViewButton id={p.id} /></div>}
+        {!p.inquiryOnly && !p.priceUnavailable && <div className="absolute inset-x-2 bottom-2 translate-y-2 opacity-100 transition md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100"><QuickViewButton id={p.id} /></div>}
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-3.5">
         <div className="flex items-center justify-between text-[11px] text-slate-500"><span className="font-bold text-emerald-700">🌿 {p.brand}</span><span dir="ltr" className="truncate">{p.partNumber}</span></div>
@@ -31,7 +31,7 @@ export function ProductCard({ p }: { p: ShopProduct }) {
           {p.sold > 0 && <span>· {faNum(p.sold)} فروش</span>}
         </div>
         <div className="mt-auto pt-2">
-          {p.inquiryOnly ? <div className="rounded-xl bg-amber-50 px-3 py-2 text-center text-sm font-bold text-amber-900">استعلام تلفنی قیمت</div> : <>
+          {p.inquiryOnly ? <div className="rounded-xl bg-amber-50 px-3 py-2 text-center text-sm font-bold text-amber-900">استعلام تلفنی قیمت</div> : p.priceUnavailable ? <div className="rounded-xl bg-slate-50 px-3 py-2 text-center text-sm font-bold text-slate-600">قیمت ثبت نشده</div> : <>
             {p.compareAt > p.minPrice && p.inStock && <div className="text-left text-xs text-slate-400 line-through">{faNum(p.compareAt)}</div>}
             <div className="flex items-end justify-between">
               <span className="text-[11px] text-slate-400">{p.maxPrice > p.listPrice ? "شروع از" : ""}</span>

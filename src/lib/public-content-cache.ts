@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
 import { db } from "@/db";
 import { blogPosts, blogTags, contentPages, users } from "@/db/schema";
@@ -33,7 +33,7 @@ function canonicalizeIdenticalPosts<T extends CanonicalPost>(posts: T[]) {
 
 const readBlogIndex = unstable_cache(async () => {
   const rows = await db.select({ post: blogPosts, author: users.name, authorAvatar: users.avatarMediaId }).from(blogPosts).leftJoin(users, eq(users.id, blogPosts.authorId))
-    .where(and(eq(blogPosts.status, "published"), lte(blogPosts.publishedAt, new Date()))).orderBy(desc(blogPosts.publishedAt));
+    .where(and(eq(blogPosts.status, "published"), isNull(blogPosts.deletedAt), lte(blogPosts.publishedAt, new Date()))).orderBy(desc(blogPosts.publishedAt));
   const all = canonicalizeIdenticalPosts(rows.map(({ post, author, authorAvatar }) => ({ ...post, author, authorAvatar })));
   const tagNames = Array.from(new Set(all.flatMap((post) => post.tags)));
   const savedTags = tagNames.length ? await db.select({ name: blogTags.name, slug: blogTags.slug }).from(blogTags).where(inArray(blogTags.name, tagNames)).orderBy(blogTags.name) : [];
@@ -50,7 +50,7 @@ export async function getPublishedBlogIndex() {
 export async function getPublishedBlogPost(slug: string) {
   const row = await unstable_cache(async () => {
     const [row] = await db.select({ post: blogPosts, author: users.name, authorAvatar: users.avatarMediaId }).from(blogPosts).leftJoin(users, eq(users.id, blogPosts.authorId))
-      .where(and(eq(blogPosts.slug, slug), eq(blogPosts.status, "published"), lte(blogPosts.publishedAt, new Date()))).limit(1);
+      .where(and(eq(blogPosts.slug, slug), eq(blogPosts.status, "published"), isNull(blogPosts.deletedAt), lte(blogPosts.publishedAt, new Date()))).limit(1);
     if (!row) return null;
     const canonicalPost = (await readBlogIndex()).posts.find((post) => post.slug === slug);
     return canonicalPost?.canonicalUrl ? { ...row, post: { ...row.post, canonicalUrl: canonicalPost.canonicalUrl } } : row;
@@ -60,7 +60,7 @@ export async function getPublishedBlogPost(slug: string) {
 
 export async function getRelatedPublishedBlogPosts(category: string, postId: number) {
   const posts = await unstable_cache(async () => db.select().from(blogPosts)
-    .where(and(eq(blogPosts.status, "published"), eq(blogPosts.category, category), ne(blogPosts.id, postId), lte(blogPosts.publishedAt, new Date())))
+    .where(and(eq(blogPosts.status, "published"), isNull(blogPosts.deletedAt), eq(blogPosts.category, category), ne(blogPosts.id, postId), lte(blogPosts.publishedAt, new Date())))
     .orderBy(desc(blogPosts.publishedAt)).limit(3), ["public-blog-related-v1", category, String(postId)],
   { tags: [PUBLIC_BLOG_TAG], revalidate: 300 })();
   const indexed = await readBlogIndex();
@@ -70,7 +70,7 @@ export async function getRelatedPublishedBlogPosts(category: string, postId: num
 
 export async function getPublishedSitePage(slug: string) {
   return unstable_cache(async () => {
-    const [page] = await db.select().from(contentPages).where(and(eq(contentPages.slug, slug), eq(contentPages.status, "published")));
+    const [page] = await db.select().from(contentPages).where(and(eq(contentPages.slug, slug), eq(contentPages.status, "published"), isNull(contentPages.deletedAt)));
     return page ?? null;
   }, ["public-site-page-v1", slug], { tags: [PUBLIC_SITE_PAGES_TAG], revalidate: 300 })();
 }
@@ -86,7 +86,7 @@ export async function getPublishedBlogTagArchive(slug: string) {
       if (name) tag = { id: 0, name, slug: decodedSlug, seoTitle: null, metaDescription: null, seoKeywords: null, canonicalUrl: null, createdAt: new Date(0), updatedAt: new Date(0) };
     }
     const posts = tag ? await db.select().from(blogPosts).where(and(
-      eq(blogPosts.status, "published"), lte(blogPosts.publishedAt, new Date()),
+      eq(blogPosts.status, "published"), isNull(blogPosts.deletedAt), lte(blogPosts.publishedAt, new Date()),
       sql`jsonb_exists(${blogPosts.tags}, ${tag.name})`,
     )).orderBy(desc(blogPosts.publishedAt)) : [];
     return { tag, posts };

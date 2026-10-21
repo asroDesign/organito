@@ -42,18 +42,18 @@ export async function listShopProducts(f: ShopFilters, limit = 200) {
     const hasVar = !!va.has;
     const hasSellableVariant = !!va.sellable;
     const centralAvail = p.source === "central" ? (hasVar ? Number(va.avail) : Math.max(0, p.onHand - p.reserved)) : 0;
-    const prices = p.inquiryOnly ? [] : [...(p.source === "central" && (hasVar ? va.min : p.basePrice) ? [Number(hasVar ? va.min : p.basePrice)] : []), ...(agg.min ? [Number(agg.min), Number(agg.max)] : [])];
+    const prices = p.inquiryOnly ? [] : [...(p.source === "central" && (hasVar ? va.min : p.basePrice) ? [Number(hasVar ? va.min : p.basePrice)] : []), ...(agg.min ? [Number(agg.min), Number(agg.max)] : [])].filter((price) => Number.isFinite(price) && price > 0);
     const available = centralAvail + Number(agg.avail);
     const fest = festivalFor(fests, p.id, p.categoryId);
     const minList = prices.length ? Math.min(...prices) : 0;
     const minPrice = fest ? applyPct(minList, fest.discountPercent) : minList;
     const compareAt = fest ? minList : p.compareAtPrice > minList ? p.compareAtPrice : 0;
     return {
-      id: p.id, slug: p.slug, nameFa: p.nameFa, brand: p.brand, sku: p.sku, partNumber: p.partNumber, authenticity: p.authenticity, certifiedOrganic: p.certifiedOrganic, certificationLabel: st.organicBadgeLabel, country: p.country, categoryId: p.categoryId, inquiryOnly: p.inquiryOnly || (hasVar && !va.min && !agg.min),
+      id: p.id, slug: p.slug, nameFa: p.nameFa, brand: p.brand, sku: p.sku, partNumber: p.partNumber, authenticity: p.authenticity, certifiedOrganic: p.certifiedOrganic, certificationLabel: st.organicBadgeLabel, country: p.country, categoryId: p.categoryId, inquiryOnly: p.inquiryOnly || (hasVar && !va.min && !agg.min), priceUnavailable: prices.length === 0,
       imageId: p.mainImageId, category: cat, minPrice, listPrice: minList, maxPrice: prices.length ? Math.max(...prices) : 0, compareAt,
       discountPct: compareAt > minPrice && compareAt ? Math.round(((compareAt - minPrice) / compareAt) * 100) : 0,
       festival: fest ? { title: fest.title, color: fest.color, endsAt: fest.endsAt.toISOString(), pct: fest.discountPercent } : null,
-      sellers: Number(agg.sellers) + (p.source === "central" ? 1 : 0), available, allowBackorder: p.source === "central" && p.allowBackorder && (!hasVar || hasSellableVariant), inStock: (available > 0 || (p.source === "central" && p.allowBackorder && (!hasVar || hasSellableVariant))) && (p.status === "active" || (p.status === "out_of_stock" && p.allowBackorder && (!hasVar || hasSellableVariant))), sold: Number(sold), rating: rev?.avg ? Number(rev.avg) : 0, reviewCount: Number(rev?.n ?? 0), sellerRating: agg.rating ?? 0, suitableFor: p.organicInfo?.suitableFor ?? [],
+      sellers: Number(agg.sellers) + (p.source === "central" ? 1 : 0), available, allowBackorder: p.source === "central" && p.allowBackorder && (!hasVar || hasSellableVariant), inStock: prices.length > 0 && (available > 0 || (p.source === "central" && p.allowBackorder && (!hasVar || hasSellableVariant))) && (p.status === "active" || (p.status === "out_of_stock" && p.allowBackorder && (!hasVar || hasSellableVariant))), sold: Number(sold), rating: rev?.avg ? Number(rev.avg) : 0, reviewCount: Number(rev?.n ?? 0), sellerRating: agg.rating ?? 0, suitableFor: p.organicInfo?.suitableFor ?? [],
       createdAt: p.createdAt.toISOString(), hasVariants: hasVar, mv,
     };
   });

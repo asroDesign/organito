@@ -25,7 +25,7 @@ export async function SiteFooter() {
   const [saved] = await db.select().from(settings).where(eq(settings.key, FOOTER_KEY));
   if (saved) {
     const config = validateFooter((saved.value as { config: unknown }).config);
-    if (config.enabled) return <div className="mt-12"><FooterLayout config={config} brand={{ siteName: s.siteName, siteTagline: s.siteTagline, siteLogoMediaId: Number(s.siteLogoMediaId), supportPhone: s.supportPhone, supportEmail: s.supportEmail, supportHours: s.supportHours, senderAddress: s.senderAddress }}/><FooterScripts code={s.footerScripts}/></div>;
+    if (config.enabled) return <div className="mt-12"><FooterLayout config={config} brand={{ siteName: s.siteName, siteTagline: s.siteTagline, siteLogoMediaId: Number(s.siteLogoMediaId), supportPhone: s.supportPhone, supportEmail: s.supportEmail, supportHours: s.supportHours, senderAddress: s.senderAddress }}/><PolicyLinks/><FooterScripts code={s.footerScripts}/></div>;
   }
   let menuItems: SiteMenuItem[] = [];
   let legacyFallback = false;
@@ -42,8 +42,12 @@ export async function SiteFooter() {
         {groups.map((group) => <div key={group}><b className="mb-3 block text-white">{group}</b><ul className="space-y-2">{displayLinks.filter((item) => (item.groupTitle || "دسترسی سریع") === group && !item.parentId).map((item) => <FooterItem key={item.id} item={item}/>)}</ul></div>)}
         <div className="space-y-2 text-sm"><b className="mb-3 block text-white">ارتباط با ما</b><div className="flex items-center gap-2"><MapPin className="h-4 w-4" />{s.senderAddress}</div><div className="flex items-center gap-2"><Phone className="h-4 w-4" /><span dir="ltr">{s.supportPhone}</span></div><div className="flex items-center gap-2"><Clock className="h-4 w-4" />{s.supportHours}</div><div className="flex items-center gap-2"><Mail className="h-4 w-4" />{s.supportEmail}</div></div>
       </div>
-      <div className="border-t border-slate-800 py-4 text-center text-xs">© {s.siteName} — تمامی حقوق محفوظ است.</div>
+      <PolicyLinks/><div className="border-t border-slate-800 py-4 text-center text-xs">© {s.siteName} — تمامی حقوق محفوظ است.</div>
       <FooterScripts code={s.footerScripts} />
     </footer>
   );
+}
+
+function PolicyLinks() {
+  return <nav aria-label="راهنما و قوانین" className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-slate-800 px-4 py-4 text-xs text-slate-300"><Link href="/shipping-delivery" className="hover:text-amber-300">راهنمای ارسال و تحویل</Link><Link href="/terms-conditions" className="hover:text-amber-300">شرایط استفاده</Link></nav>;
 }

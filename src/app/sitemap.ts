@@ -33,13 +33,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     try { const url = new URL(raw, base); return url.origin === base.origin ? `${url.pathname}${url.search}` : null; } catch { return null; }
   };
   const entries = [
-    item("/", "daily", 1), item("/shop", "daily", 0.95), item("/blog", "daily", 0.85), item("/brands", "weekly", 0.75), item("/categories", "weekly", 0.8), item("/about", "monthly", 0.5), item("/contact", "monthly", 0.4), item("/faq", "monthly", 0.4),
+    item("/", "daily", 1), item("/shop", "daily", 0.95), item("/blog", "daily", 0.85), item("/brands", "weekly", 0.75), item("/categories", "weekly", 0.8), item("/about", "monthly", 0.5), item("/contact", "monthly", 0.4), item("/faq", "monthly", 0.4), item("/shipping-delivery", "monthly", 0.5), item("/terms-conditions", "monthly", 0.4),
     ...categoryRows.flatMap((c) => { const path = canonicalPath(c.canonicalUrl, `/shop?cat=${c.id}`); return path ? [item(path, "weekly", 0.8)] : []; }),
     ...productRows.map((p) => item(`/products/${p.slug}`, "weekly", 0.85, p.updatedAt)),
     ...postRows.flatMap((p) => { const path = canonicalPath(p.canonicalUrl, `/blog/${p.slug}`); return path ? [item(path, "weekly", 0.75, p.updatedAt)] : []; }),
     ...tagRows.flatMap((tag) => { const path = canonicalPath(tag.canonicalUrl, `/blog/tag/${tag.slug}`); return path ? [item(path, "weekly", 0.6, tag.updatedAt)] : []; }),
     ...brandRows.flatMap((b) => { const path = canonicalPath(b.canonicalUrl, `/brands/${b.slug}`); return path ? [item(path, "weekly", 0.7, b.updatedAt)] : []; }),
-    ...pageRows.filter((p) => p.slug !== "about" && p.slug !== "contact").map((p) => item(`/pages/${p.slug}`, "monthly", 0.55, p.updatedAt)),
+    ...pageRows.filter((p) => !["about", "contact", "terms", "shipping-delivery", "terms-conditions"].includes(p.slug)).map((p) => item(`/pages/${p.slug}`, "monthly", 0.55, p.updatedAt)),
   ];
   return [...new Map(entries.map((entry) => [entry.url, entry])).values()];
 }

@@ -6,7 +6,7 @@ import {
   stockMovements, wallets, walletTransactions, users, discountCodes, discountUsages, carriers, referralAwards, incompleteCarts, loyaltyPointEntries, analyticsEvents, type Address,
   affiliateProfiles, affiliateProgramSettings, pickupCenters,
 } from "@/db/schema";
-import { activeCarriers, activeFestivals, activeVariantDiscount, carrierCost, evaluateCode, festivalFor, safeDiscountPercent } from "../marketing";
+import { activeCarriers, activeFestivals, activeVariantDiscount, applyPct, carrierCost, evaluateCode, festivalFor, safeDiscountPercent } from "../marketing";
 import { audit, notify } from "../audit";
 import { postJournal, reverseJournal, type Line } from "../accounting";
 import { getSettings } from "../settings";
@@ -125,8 +125,10 @@ export async function quoteCart(tx: DB, items: CartInput[], lock: boolean, opts:
       offerShip.set(row.s.id, { ship: Math.max(prev?.ship ?? 0, row.o.shippingCost), prep: Math.max(prev?.prep ?? 0, row.o.prepDays) });
       const ok = available >= it.qty;
       const option = addPurchaseOptions(p, it, price);
-      lines.push({ ...base, allowBackorder: false, title: `${p.nameFa}`, variantTitle: option.title, sellerId: row.s.id, sellerName: row.s.shopName, warranty: row.o.warranty, maxQty: Math.min(100, Math.max(0, available)), unitPrice: option.price, lineTotal: option.price * it.qty, available, ok: ok && !option.error, unitCost: price,
-        error: option.error ?? (ok ? undefined : "موجودی فروشنده کافی نیست"), alternatives: ok ? [] : await alternativesFor(tx, p.id, it.qty) });
+      const offerFinalPrice = applyPct(option.price, base.festivalPct);
+      const priceError = !Number.isFinite(price) || price <= 0 || !Number.isFinite(option.price) || option.price <= 0 || !Number.isFinite(offerFinalPrice) || offerFinalPrice <= 0 ? "قیمت معتبر برای این محصول ثبت نشده است" : undefined;
+      lines.push({ ...base, allowBackorder: false, title: `${p.nameFa}`, variantTitle: option.title, sellerId: row.s.id, sellerName: row.s.shopName, warranty: row.o.warranty, maxQty: Math.min(100, Math.max(0, available)), unitPrice: option.price, lineTotal: option.price * it.qty, available, ok: ok && !option.error && !priceError, unitCost: price,
+        error: option.error ?? priceError ?? (ok ? undefined : "موجودی فروشنده کافی نیست"), alternatives: ok ? [] : await alternativesFor(tx, p.id, it.qty) });
     } else if (it.variantId) {
       const vq = tx.select().from(productVariants).where(and(eq(productVariants.id, it.variantId), eq(productVariants.productId, p.id), isNull(productVariants.deletedAt)));
       const [v] = lock ? await vq.for("update") : await vq;
@@ -144,7 +146,8 @@ export async function quoteCart(tx: DB, items: CartInput[], lock: boolean, opts:
       const requestedPct = useVariantDiscount ? scheduled!.discountPercent : base.festivalPct;
       const safePct = safeDiscountPercent(option.price, unitCost, requestedPct);
       const promotionKind = safePct ? (useVariantDiscount ? "variant" : base.promotionKind) : null;
-      const error = option.error ?? (!tierFloorOk ? "قیمت پلکانی از آخرین بهای خرید کمتر است" : option.price < unitCost ? "قیمت فروش از آخرین بهای خرید کمتر است" : ok ? undefined : "موجودی انبار مرکزی کافی نیست");
+      const finalPrice = applyPct(option.price, safePct);
+      const error = option.error ?? (!Number.isFinite(v.price) || v.price <= 0 || !Number.isFinite(finalPrice) || finalPrice <= 0 ? "قیمت معتبر برای این محصول ثبت نشده است" : !tierFloorOk ? "قیمت پلکانی از آخرین بهای خرید کمتر است" : option.price < unitCost ? "قیمت فروش از آخرین بهای خرید کمتر است" : ok ? undefined : "موجودی انبار مرکزی کافی نیست");
       lines.push({ ...base, festivalPct: safePct, festivalTitle: promotionKind === "variant" ? scheduled!.title : base.festivalTitle, promotionKind, title: p.nameFa, variantTitle: [v.title, option.title].filter(Boolean).join(" · ") || null, attrs: v.attrs, maxQty: p.allowBackorder ? 100 : Math.min(100, Math.max(0, available)), unitPrice: option.price, lineTotal: option.price * it.qty, available, unitCost, ok: ok && !error, tieredPricing: !!tier,
         error, alternatives: ok ? [] : await alternativesFor(tx, p.id, it.qty) });
     } else {
@@ -158,7 +161,8 @@ export async function quoteCart(tx: DB, items: CartInput[], lock: boolean, opts:
       const option = addPurchaseOptions(p, it, tierPrice);
       const safePct = safeDiscountPercent(option.price, p.avgCost, base.festivalPct);
       const tierFloorOk = !tier || tierPrice >= p.avgCost;
-      const error = option.error ?? (!tierFloorOk ? "قیمت پلکانی از آخرین بهای خرید کمتر است" : option.price < p.avgCost ? "قیمت فروش از آخرین بهای خرید کمتر است" : ok ? undefined : "موجودی انبار مرکزی کافی نیست");
+      const finalPrice = applyPct(option.price, safePct);
+      const error = option.error ?? (!Number.isFinite(p.basePrice) || p.basePrice <= 0 || !Number.isFinite(finalPrice) || finalPrice <= 0 ? "قیمت معتبر برای این محصول ثبت نشده است" : !tierFloorOk ? "قیمت پلکانی از آخرین بهای خرید کمتر است" : option.price < p.avgCost ? "قیمت فروش از آخرین بهای خرید کمتر است" : ok ? undefined : "موجودی انبار مرکزی کافی نیست");
       lines.push({ ...base, festivalPct: safePct, promotionKind: safePct ? base.promotionKind : null, allowBackorder: p.allowBackorder, variantTitle: option.title, maxQty: p.allowBackorder ? 100 : Math.min(100, Math.max(0, available)), unitPrice: option.price, lineTotal: option.price * it.qty, available, ok: ok && !error, tieredPricing: !!tier,
         error, alternatives: ok ? [] : await alternativesFor(tx, p.id, it.qty) });
     }

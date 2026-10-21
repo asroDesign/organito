@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { and, desc, eq, lte } from "drizzle-orm";
 import { db } from "@/db";
-import { blogPosts, categories, products } from "@/db/schema";
+import { blogPosts, categories } from "@/db/schema";
 import { sanitizeRich, toSafeHtml } from "@/lib/html";
 import { toman } from "@/lib/util";
+import { listShopProducts } from "@/lib/queries";
 import { Img } from "./ui";
 
 type Attrs = Record<string, string>;
@@ -39,12 +40,13 @@ async function Shortcode({ code, rawAttrs }: { code: string; rawAttrs: string })
     const requested = (a.category ?? "").trim();
     if (requested) {
       const [category] = await db.select({ id: categories.id }).from(categories).where(/^[0-9]+$/.test(requested) ? eq(categories.id, Number(requested)) : eq(categories.slug, requested)).limit(1);
-      if (!category) return <p className="my-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">دسته‌بندی محصولات این بلوک پیدا نشد.</p>;
+      if (!category) return null;
       categoryId = category.id;
     }
-    const rows = await db.select({ id: products.id, name: products.nameFa, slug: products.slug, price: products.basePrice, imageId: products.mainImageId }).from(products).where(and(eq(products.status, "active"), categoryId ? eq(products.categoryId, categoryId) : undefined)).orderBy(desc(products.updatedAt)).limit(limit);
+    const rows = (await listShopProducts(categoryId ? { cat: String(categoryId), sort: "new" } : { sort: "new" }, Math.max(limit * 3, 30)))
+      .filter((product) => product.inStock && !product.inquiryOnly && !product.priceUnavailable && product.minPrice > 0).slice(0, limit);
     if (!rows.length) return null;
-    return <section className="my-8"><h3 className="mb-4 text-xl font-black text-emerald-950">محصولات پیشنهادی</h3><div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{rows.map(p => <Link key={p.id} href={`/products/${p.slug}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:shadow-md">{p.imageId ? <Img id={p.imageId} alt={p.name} className="aspect-square w-full"/> : <div className="aspect-square bg-emerald-50"/>}<div className="p-3"><b className="line-clamp-2 text-sm text-slate-800">{p.name}</b><span className="mt-2 block text-sm font-bold text-emerald-800">{toman(p.price)}</span></div></Link>)}</div></section>;
+    return <section className="my-8"><h3 className="mb-4 text-xl font-black text-emerald-950">محصولات پیشنهادی</h3><div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{rows.map(p => <Link key={p.id} href={`/products/${p.slug}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:shadow-md">{p.imageId ? <Img id={p.imageId} alt={p.nameFa} className="aspect-square w-full"/> : <div className="aspect-square bg-emerald-50"/>}<div className="p-3"><b className="line-clamp-2 text-sm text-slate-800">{p.nameFa}</b><span className="mt-2 block text-sm font-bold text-emerald-800">{toman(p.minPrice)}</span></div></Link>)}</div></section>;
   }
   const filter = (a.category ?? "").trim();
   const posts = await db.select({ id: blogPosts.id, title: blogPosts.title, slug: blogPosts.slug, excerpt: blogPosts.excerpt, imageId: blogPosts.coverImageId, category: blogPosts.category }).from(blogPosts).where(and(eq(blogPosts.status, "published"), lte(blogPosts.publishedAt, new Date()), filter ? eq(blogPosts.category, filter) : undefined)).orderBy(desc(blogPosts.publishedAt)).limit(limit);

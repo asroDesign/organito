@@ -54,7 +54,7 @@ export function BuyBox({ product, variants, offers, options = [], purchaseOption
   const matched = hasOpts ? sellableVariants.find((v) => options.every((o) => v.attrs[o.name] === sel[o.name])) : undefined;
   const sellers = all.filter((c) => c.kind === "offer" || c.kind === "central");
   const variantChoices = all.filter((c) => c.kind === "variant");
-  const purchasableChoices = all.filter((choice) => !product.inquiryOnly && !choice.variant?.inquiryOnly && (choice.available > 0 || (product.allowBackorder && choice.kind !== "offer")));
+  const purchasableChoices = all.filter((choice) => !product.inquiryOnly && !choice.variant?.inquiryOnly && choice.price > 0 && (choice.available > 0 || (product.allowBackorder && choice.kind !== "offer")));
   const choicePriceAfterDiscount = (choice: Choice) => {
     const tier = choice.variant
       ? applicableQuantityTier(choice.variant.quantityPriceTiers ?? [], 1)
@@ -72,8 +72,6 @@ export function BuyBox({ product, variants, offers, options = [], purchaseOption
   const [showSellers, setShowSellers] = useState(false);
   const [purchaseSelection, setPurchaseSelection] = useState<Record<string, string | string[]>>({});
   const missingRequired = purchaseOptions.some((o) => { const value = purchaseSelection[o.name]; return o.required && (!value || (Array.isArray(value) && value.length === 0)); });
-  const priceInquiry = !!product.inquiryOnly || (cur?.kind === "variant" && cur.variant?.inquiryOnly === true);
-  const canBuy = !!cur && !priceInquiry && (cur.available > 0 || (product.allowBackorder && cur.kind !== "offer")) && product.active;
   const maxQty = product.allowBackorder && cur?.kind !== "offer" ? 100 : Math.min(100, cur?.available ?? 1);
   const listPrice = cur?.price ?? 0;
   const priceTiers = cur?.kind === "variant" ? cur.variant?.quantityPriceTiers ?? [] : cur?.kind === "central" ? product.quantityPriceTiers ?? [] : [];
@@ -84,6 +82,8 @@ export function BuyBox({ product, variants, offers, options = [], purchaseOption
   const selectedCompareAt = cur?.kind === "variant" && (cur.variant?.compareAtPrice ?? 0) > 0 ? cur.variant!.compareAtPrice! : compareAt;
   const strike = pct > 0 || activeTier ? listPrice : selectedCompareAt > listPrice && cur?.kind !== "offer" ? selectedCompareAt : 0;
   const final = fp(tierPrice + optionExtra, pct);
+  const priceInquiry = !!product.inquiryOnly || (cur?.kind === "variant" && cur.variant?.inquiryOnly === true) || !Number.isFinite(final) || final <= 0;
+  const canBuy = !!cur && !priceInquiry && (cur.available > 0 || (product.allowBackorder && cur.kind !== "offer")) && product.active;
   const off = strike ? Math.round(((strike - final) / strike) * 100) : 0;
 
   const add = (go: boolean) => {
@@ -105,7 +105,7 @@ export function BuyBox({ product, variants, offers, options = [], purchaseOption
       <div className="space-y-5 p-5">
         <div className="flex items-end justify-between gap-2">
           <div>
-            {priceInquiry ? <><span className="text-xs font-bold text-amber-700">فروش با استعلام</span><div className="mt-1 text-xl font-black text-slate-800">قیمت تلفنی</div></> : <>{strike > 0 && <div className="flex items-center gap-2"><s className="text-sm text-slate-400">{fa(strike)}</s><span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-black text-white">{fa(off)}٪</span></div>}<div className={`${compact ? "text-2xl" : "text-3xl"} font-black tracking-tight text-emerald-950`}>{cur ? fa(final) : "—"} <span className="text-sm font-medium text-slate-500">{currencyUnit()}</span></div></>}
+            {priceInquiry ? <><span className="text-xs font-bold text-amber-700">{product.inquiryOnly || (cur?.kind === "variant" && cur.variant?.inquiryOnly) ? "فروش با استعلام" : "فروش آنلاین"}</span><div className="mt-1 text-xl font-black text-slate-800">{product.inquiryOnly || (cur?.kind === "variant" && cur.variant?.inquiryOnly) ? "قیمت تلفنی" : "قیمت ثبت نشده"}</div></> : <>{strike > 0 && <div className="flex items-center gap-2"><s className="text-sm text-slate-400">{fa(strike)}</s><span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-black text-white">{fa(off)}٪</span></div>}<div className={`${compact ? "text-2xl" : "text-3xl"} font-black tracking-tight text-emerald-950`}>{fa(final)} <span className="text-sm font-medium text-slate-500">{currencyUnit()}</span></div></>}
           </div>
           {cur?.variant && <span className="rounded-xl bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">{cur.variant.title}</span>}
         </div>
@@ -169,7 +169,7 @@ export function BuyBox({ product, variants, offers, options = [], purchaseOption
                 {sellers.map((c) => (
                   <button key={c.key} type="button" onClick={() => { setKey(c.key); setShowSellers(false); }} className={`flex w-full items-center justify-between gap-2 rounded-xl border bg-white p-2.5 text-right text-xs ${key === c.key ? "border-emerald-500 ring-2 ring-emerald-100" : "border-slate-200 hover:border-emerald-300"}`}>
                     <span><b className="block">{c.seller}{c.buyBox && <span className="mr-1 rounded bg-amber-100 px-1 text-[10px] text-amber-800">پیشنهاد برتر</span>}</b><span className="text-slate-500">{c.city} · ارسال {c.ship === null ? "با پست فروشگاه" : `${fa(c.ship)} ت`} · {fa(c.prep)} روز</span></span>
-                    <span className="text-left"><b className="block text-sm">{fa(fp(c.price, c.kind === "variant" && c.id !== null ? variantPromotions[c.id]?.pct ?? festival?.pct ?? 0 : festival?.pct ?? 0))}</b><span className={c.available > 0 || (product.allowBackorder && c.kind !== "offer") ? "text-emerald-600" : "text-rose-500"}>{c.available > 0 ? `${fa(c.available)} عدد` : product.allowBackorder && c.kind !== "offer" ? "قابل سفارش" : "ناموجود"}</span></span>
+                    <span className="text-left"><b className="block text-sm">{fa(fp(c.price, c.kind === "variant" && c.id !== null ? variantPromotions[c.id]?.pct ?? festival?.pct ?? 0 : festival?.pct ?? 0))}</b>{c.available > 0 && <span className="text-emerald-600">{fa(c.available)} عدد</span>}</span>
                   </button>
                 ))}
               </div>

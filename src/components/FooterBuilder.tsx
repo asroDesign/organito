@@ -31,7 +31,7 @@ export function FooterBuilder({ initial, initialRevision, brand }: { initial: Fo
     if (template) {
       section.title = "همراه شما";
       section.columns = ["راهنمای خرید", "درباره فروشگاه", "مجوزها و نشان‌ها", "شبکه‌های اجتماعی و اپلیکیشن"].map(title => ({ ...makeColumn(), title }));
-      section.columns[0].items = [ { ...makeItem("link"), title: "پرسش‌های متداول", href: "/faq" }, { ...makeItem("link"), title: "شرایط استفاده", href: "/terms" } ];
+      section.columns[0].items = [ { ...makeItem("link"), title: "پرسش‌های متداول", href: "/faq" }, { ...makeItem("link"), title: "راهنمای ارسال", href: "/shipping-delivery" }, { ...makeItem("link"), title: "شرایط استفاده", href: "/terms-conditions" } ];
       section.columns[1].items = [ { ...makeItem("link"), title: "درباره ما", href: "/about" }, { ...makeItem("link"), title: "تماس با ما", href: "/contact" } ];
       section.columns[2].layout = "row";
     }
