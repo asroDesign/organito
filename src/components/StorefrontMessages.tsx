@@ -26,11 +26,12 @@ function safeHref(href: string) {
 export function StorefrontMessages({ announcement, popups }: Props) {
   const pathname = usePathname() ?? "/";
   const [activePopup, setActivePopup] = useState<Popup | null>(null);
+  const printPath = /^\/print(?:\/|$)/.test(pathname);
   const blockedPath = /^\/(admin|seller|customer|login|register|forgot-password|reset-password|api)(\/|$)/.test(pathname) || pathname === "/home-builder-preview";
   const popupCandidates = useMemo(() => popups.filter((popup) => popup.enabled && popup.productIds.length > 0), [popups]);
 
   useEffect(() => {
-    if (blockedPath || !popupCandidates.length) return;
+    if (blockedPath || printPath || !popupCandidates.length) return;
 
     let selected: Popup | undefined;
     try {
@@ -50,7 +51,7 @@ export function StorefrontMessages({ announcement, popups }: Props) {
       try { localStorage.setItem(`storefront-special:${selected!.id}`, String(Date.now())); } catch { /* The offer still works when storage is unavailable. */ }
     }, Math.max(0, selected.delaySeconds) * 1000);
     return () => window.clearTimeout(timer);
-  }, [blockedPath, popupCandidates]);
+  }, [blockedPath, printPath, popupCandidates]);
 
   if (blockedPath) return null;
   const tone = tones[announcement.theme] ?? tones.sunshine;
@@ -60,13 +61,13 @@ export function StorefrontMessages({ announcement, popups }: Props) {
     {announcement.enabled && announcement.text.trim() && <div role="region" aria-label="اعلان فروشگاه" className={`relative z-50 border-b ${tone}`}>
       <div className="mx-auto flex min-h-10 max-w-7xl items-center justify-center gap-2 px-4 py-2 text-center text-xs font-bold leading-6 sm:text-sm">
         <Megaphone className="size-4 shrink-0" aria-hidden="true" />
-        <span>{announcement.text}</span><span aria-hidden="true">·</span><span>{SHIPPING_POLICY_TEXT}</span>
+        <span>{announcement.text}</span>{!printPath && <><span aria-hidden="true">·</span><span>{SHIPPING_POLICY_TEXT}</span></>}
         {announcementHref && <a href={announcementHref} className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2" target={announcementHref.startsWith("https://") ? "_blank" : undefined} rel={announcementHref.startsWith("https://") ? "noopener noreferrer" : undefined} aria-label="مشاهده جزئیات اعلان">
           <span className="hidden sm:inline">مشاهده</span><ArrowLeft className="size-3.5" />
         </a>}
       </div>
     </div>}
-    {activePopup && <Modal title={activePopup.title} onClose={() => setActivePopup(null)}>
+    {activePopup && !printPath && <Modal title={activePopup.title} onClose={() => setActivePopup(null)}>
       <div className="overflow-hidden rounded-2xl border border-amber-200 bg-white">
         {activePopup.imageId > 0 ? <Link href={productLink} onClick={() => setActivePopup(null)} className="block max-h-64 overflow-hidden bg-amber-50">
           <img src={`/api/media/${activePopup.imageId}`} alt={activePopup.title} className="max-h-64 w-full object-cover" />
