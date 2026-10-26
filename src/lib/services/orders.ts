@@ -20,6 +20,7 @@ import { recordAffiliateEarnings, releaseAffiliateEarnings, reverseAffiliateEarn
 import { customerLoyaltyTier, syncCustomerLoyaltyTier } from "./loyalty-tiers";
 import { applicableQuantityTier, quantityTierPrice } from "../quantity-pricing";
 import { randomInt } from "node:crypto";
+import { variantShippingWeightGrams } from "../shipping-weight";
 
 export type CartInput = { productId: number; offerId?: number | null; variantId?: number | null; qty: number; selectedOptions?: Record<string, string | string[]> };
 
@@ -133,6 +134,7 @@ export async function quoteCart(tx: DB, items: CartInput[], lock: boolean, opts:
       const vq = tx.select().from(productVariants).where(and(eq(productVariants.id, it.variantId), eq(productVariants.productId, p.id), isNull(productVariants.deletedAt)));
       const [v] = lock ? await vq.for("update") : await vq;
       if (!v || !v.isActive || !v.isSellable) { lines.push({ ...base, error: "این تنوع برای فروش مستقیم فعال نیست" }); continue; }
+      base.weight = variantShippingWeightGrams(p.weight, p.inventoryBaseUnit, v);
       if (v.inquiryOnly) { lines.push({ ...base, variantTitle: v.title, error: "برای اطلاع از قیمت و ثبت خرید این تنوع با فروشگاه تماس بگیرید" }); continue; }
       const available = v.onHand - v.reserved;
       const ok = available >= it.qty || p.allowBackorder;

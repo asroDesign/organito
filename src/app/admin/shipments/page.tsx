@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { and, count, desc, eq, ilike, isNotNull, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNotNull, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { centralPosSales, orders, sellers, sellerShipments } from "@/db/schema";
+import { centralPosSales, orderItems, orders, products, productVariants, sellers, sellerShipments } from "@/db/schema";
 import { requirePage } from "@/lib/auth";
 import { activeCarriers } from "@/lib/marketing";
 import { PageHeader, StatusBadge, Table, Td } from "@/components/ui";
@@ -10,6 +10,7 @@ import { SHIPMENT_STATUS, faNum, jdate, toman } from "@/lib/util";
 import { Pagination } from "@/components/Pagination";
 import { paginationParams } from "@/lib/pagination";
 import { CentralPosShipmentActions } from "@/components/CentralPosShipmentActions";
+import { variantShippingWeightGrams } from "@/lib/shipping-weight";
 
 export default async function AdminShipments({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; page?: string; pageSize?: string; posPage?: string; posPageSize?: string }> }) {
   await requirePage({ perm: "SHIPMENTS_MANAGE" });
@@ -34,6 +35,15 @@ export default async function AdminShipments({ searchParams }: { searchParams: P
     db.select().from(centralPosSales).where(and(...posConditions)).orderBy(desc(centralPosSales.createdAt)).limit(posPageSize).offset((posPage - 1) * posPageSize),
     activeCarriers(),
   ]);
+  const shipmentIds = list.map(({ sh }) => sh.id);
+  const shipmentItems = shipmentIds.length ? await db.select({ shipmentId: orderItems.shipmentId, qty: orderItems.qty, title: orderItems.title, productWeight: products.weight, productBaseUnit: products.inventoryBaseUnit, variantTitle: productVariants.title, variantAttrs: productVariants.attrs, variantBaseUnitAmount: productVariants.baseUnitAmount })
+    .from(orderItems).innerJoin(products, eq(products.id, orderItems.productId)).leftJoin(productVariants, eq(productVariants.id, orderItems.variantId)).where(inArray(orderItems.shipmentId, shipmentIds)) : [];
+  const actualWeights = new Map<number, number>();
+  for (const item of shipmentItems) {
+    if (item.shipmentId === null) continue;
+    const grams = variantShippingWeightGrams(item.productWeight, item.productBaseUnit, item.variantTitle ? { title: item.variantTitle, attrs: item.variantAttrs, baseUnitAmount: item.variantBaseUnitAmount } : null, item.title);
+    actualWeights.set(item.shipmentId, (actualWeights.get(item.shipmentId) ?? 0) + grams * item.qty);
+  }
   const cl = carriers.map((x) => ({ id: x.id, name: x.name }));
   const iso = (d: Date | null) => (d ? new Date(d.getTime() + 3.5 * 36e5).toISOString().slice(0, 10) : null);
   return (
@@ -51,7 +61,7 @@ export default async function AdminShipments({ searchParams }: { searchParams: P
             <Td><Link href={`/orders/${o.id}`} className="font-bold text-emerald-700" dir="ltr">{o.number}</Link></Td>
             <Td>{shop ?? "انبار مرکزی"}</Td>
             <Td className="text-xs">{o.address.city}<div className="text-slate-400">{o.address.fullName}</div></Td>
-            <Td className="text-xs">{faNum(sh.weight)} گرم<div>{toman(sh.shippingCost)}</div></Td>
+            <Td className="text-xs">{faNum(actualWeights.get(sh.id) ?? sh.weight)} گرم<div>{toman(sh.shippingCost)}</div></Td>
             <Td><StatusBadge status={sh.status} map={SHIPMENT_STATUS} /></Td>
             <Td className="text-xs">{sh.carrier ?? "—"}<div dir="ltr" className="font-mono">{sh.trackingNumber ?? ""}</div>{sh.shippedAt && <div className="text-slate-400">ارسال: {jdate(sh.shippedAt)}</div>}{sh.notes && <div className="max-w-40 truncate text-slate-400" title={sh.notes}>{sh.notes}</div>}</Td>
             <Td><div className="flex flex-col gap-1.5">
