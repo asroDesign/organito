@@ -31,18 +31,23 @@ function faqs(v: unknown) {
 export const extraRoutes: Route[] = [
   { method: "POST", pattern: "admin/product-prices", handler: async (req, _p, m) => {
     const u = await requireApi("PRODUCTS_EDIT"), b = await body(req), productId = int(b.productId, 1);
-    const cost = int(b.cost ?? 0, 0, 1_000_000_000_000), price = int(b.price ?? 0, 0, 1_000_000_000_000), sale = int(b.sale ?? 0, 0, 1_000_000_000_000);
+    const price = int(b.price ?? 0, 0, 1_000_000_000_000), sale = int(b.sale ?? 0, 0, 1_000_000_000_000);
     const variantId = b.variantId ? int(b.variantId, 1) : null;
     await db.transaction(async (tx) => {
       const [product] = await tx.select().from(products).where(eq(products.id, productId)).for("update");
       if (!product) throw new HttpError(404, "محصول پیدا نشد");
+      let cost = product.avgCost;
       if (variantId) {
         const [variant] = await tx.select().from(productVariants).where(and(eq(productVariants.id, variantId), eq(productVariants.productId, productId), isNull(productVariants.deletedAt))).for("update");
         if (!variant) throw new HttpError(404, "تنوع محصول پیدا نشد");
-        await tx.update(productVariants).set({ costPrice: cost, price, compareAtPrice: sale }).where(eq(productVariants.id, variantId));
+        cost = variant.costPrice ?? product.avgCost;
+        if (variant.profitPercent > 0 || variant.discountType !== "none") throw new HttpError(400, "این تنوع قیمت‌گذاری خودکار دارد؛ درصد سود یا تخفیف را از فرم ویرایش تنوع تغییر دهید");
+        if (price > 0 && price < cost) throw new HttpError(400, `قیمت فروش نباید از بهای خرید انبار (${cost.toLocaleString("fa-IR")} تومان) کمتر باشد`);
+        await tx.update(productVariants).set({ price, compareAtPrice: sale }).where(eq(productVariants.id, variantId));
         if ((variant.price ?? product.basePrice) !== price || (variant.compareAtPrice ?? 0) !== sale) await tx.insert(productPriceHistory).values({ productId, scope: "variant", variantId, price, referencePrice: sale, source: "quick_price_edit", changedBy: u.id });
       } else {
-        await tx.update(products).set({ basePrice: price, avgCost: cost, compareAtPrice: sale, updatedAt: new Date() }).where(eq(products.id, productId));
+        if (price > 0 && price < product.avgCost) throw new HttpError(400, `قیمت فروش نباید از بهای خرید انبار (${product.avgCost.toLocaleString("fa-IR")} تومان) کمتر باشد`);
+        await tx.update(products).set({ basePrice: price, compareAtPrice: sale, updatedAt: new Date() }).where(eq(products.id, productId));
         if (product.basePrice !== price || product.compareAtPrice !== sale) await tx.insert(productPriceHistory).values({ productId, scope: "product", price, referencePrice: sale, source: "quick_price_edit", changedBy: u.id });
       }
       await audit(tx, { userId: u.id, ...m }, "product.price_quick_update", "product", productId, { avgCost: product.avgCost, basePrice: product.basePrice, compareAtPrice: product.compareAtPrice }, { cost, price, sale, variantId });

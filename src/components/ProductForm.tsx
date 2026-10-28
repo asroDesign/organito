@@ -18,10 +18,10 @@ type Spec = { k: string; v: string; group?: string; hidden?: boolean; order?: nu
 type PurchaseOption = { name: string; type: "text" | "select" | "checkbox" | "radio"; required: boolean; values: { label: string; price: number; priceType: "fixed" | "percent" }[] };
 type ProductFaq = { question: string; answer: string };
 type Compat = { make: string; model: string; years: string };
-type Variant = { id?: number; title: string; attrs: Record<string, string>; sku: string; price: number; compareAtPrice?: number; rewardPoints: number; quantityPriceTiers: QuantityPriceTier[]; onHand: number; inventoryUnit: string; baseUnitAmount: number; isActive: boolean; isSellable: boolean; inquiryOnly?: boolean };
+type Variant = { id?: number; title: string; attrs: Record<string, string>; sku: string; price: number; compareAtPrice?: number; costPrice?: number; profitPercent?: number; discountType?: "none" | "percent" | "fixed"; discountValue?: number; rewardPoints: number; quantityPriceTiers: QuantityPriceTier[]; onHand: number; inventoryUnit: string; baseUnitAmount: number; isActive: boolean; isSellable: boolean; inquiryOnly?: boolean };
 type Opt = { name: string; values: string[] };
 export type ProductInitial = Partial<{
-  id: number; nameFa: string; nameEn: string | null; sku: string; partNumber: string; oemNumber: string | null; crossRefs: string[]; brand: string; manufacturer: string | null; source: string; externalSourceUrl: string | null; externalSourceId: string | null;
+  id: number; nameFa: string; nameEn: string | null; sku: string; partNumber: string; oemNumber: string | null; crossRefs: string[]; brand: string; manufacturer: string | null; source: string; externalSourceUrl: string | null; externalSourceId: string | null; avgCost: number;
   country: string | null; categoryId: number | null; authenticity: string; productType: string | null; certifiedOrganic: boolean; basePrice: number; compareAtPrice: number; shortDesc: string | null; description: string | null;
   technicalReview: string | null; specs: Spec[]; compatibility: Compat[]; organicInfo: { [k: string]: string | string[] | undefined; suitableFor?: string[] }; videoMediaId: number | null; weight: number | null; barcode: string | null; seoTitle: string | null; metaDesc: string | null; slug: string;
   lowStockThreshold: number; allowBackorder: boolean; inquiryOnly: boolean; inventoryBaseUnit: string; imageIds: number[]; variants: Variant[]; quantityPriceTiers: QuantityPriceTier[]; options: Opt[]; purchaseOptions: PurchaseOption[]; relatedProductIds: number[]; crossSellProductIds: number[]; productFaqs: ProductFaq[]; deliveryEstimateEnabled: boolean; deliveryMinDays: number; deliveryMaxDays: number; seoKeywords: string[]; seoImageId: number | null;
@@ -130,7 +130,7 @@ export function ProductForm({ initial = {}, categories, mode, backTo, productCho
             </details>
           )}
           {mode === "admin" && (
-            <VariantBuilder opts={opts} setOpts={setOpts} optText={optText} setOptText={setOptText} variants={variants} setVariants={setVariants} baseSku={initial.sku ?? ""} basePrice={initial.basePrice ?? 0} baseUnit={initial.inventoryBaseUnit ?? "عدد"} />
+            <VariantBuilder opts={opts} setOpts={setOpts} optText={optText} setOptText={setOptText} variants={variants} setVariants={setVariants} baseSku={initial.sku ?? ""} basePrice={initial.basePrice ?? 0} baseCost={initial.avgCost ?? 0} baseUnit={initial.inventoryBaseUnit ?? "عدد"} />
           )}
         </div>
         <div className={tab === "commerce" ? "space-y-6" : "hidden"}>
@@ -187,8 +187,8 @@ function combos(opts: Opt[]): Record<string, string>[] {
   return opts.reduce<Record<string, string>[]>((acc, o) => acc.flatMap((a) => o.values.map((v) => ({ ...a, [o.name]: v }))), [{}]);
 }
 
-function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVariants, baseSku, basePrice, baseUnit }: {
-  opts: Opt[]; setOpts: (o: Opt[]) => void; optText: string[]; setOptText: (t: string[]) => void; variants: Variant[]; setVariants: (v: Variant[]) => void; baseSku: string; basePrice: number; baseUnit: string;
+function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVariants, baseSku, basePrice, baseCost, baseUnit }: {
+  opts: Opt[]; setOpts: (o: Opt[]) => void; optText: string[]; setOptText: (t: string[]) => void; variants: Variant[]; setVariants: (v: Variant[]) => void; baseSku: string; basePrice: number; baseCost: number; baseUnit: string;
 }) {
   const [editingTier, setEditingTier] = useState<number | null>(null);
   const sync = (names: Opt[], texts: string[]) => {
@@ -200,7 +200,7 @@ function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVaria
     if (!valid.length) { toast("ابتدا حداقل یک پارامتر با مقادیر تعریف کنید", false); return; }
     const key = (a: Record<string, string>) => JSON.stringify(valid.map((o) => a[o.name] ?? ""));
     const old = new Map(variants.map((v) => [key(v.attrs), v]));
-    const next = combos(valid).map((a, i) => old.get(key(a)) ?? { title: valid.map((o) => a[o.name]).join(" / "), attrs: a, sku: `${baseSku || "SKU"}-${i + 1}`, price: basePrice, rewardPoints: 0, quantityPriceTiers: [], onHand: 0, inventoryUnit: baseUnit, baseUnitAmount: 1, isActive: true, isSellable: true, inquiryOnly: false });
+    const next = combos(valid).map((a, i) => old.get(key(a)) ?? { title: valid.map((o) => a[o.name]).join(" / "), attrs: a, sku: `${baseSku || "SKU"}-${i + 1}`, price: basePrice, rewardPoints: 0, quantityPriceTiers: [], onHand: 0, inventoryUnit: baseUnit, baseUnitAmount: 1, isActive: true, isSellable: true, inquiryOnly: false, profitPercent: 0, discountType: "none" as const, discountValue: 0 });
     setOpts(valid);
     // Removed combinations are omitted from the submitted list and soft-deleted by the server.
     setVariants(next);
@@ -225,9 +225,12 @@ function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVaria
         </div>
       </div>
       {variants.length > 0 && (
+        <p className="rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-xs leading-6 text-emerald-900">بهای خرید از میانگین موزون رسیدهای انبار می‌آید و فقط‌خواندنی است. با تعیین درصد سود، قیمت پایه پس از ثبت خرید یا تعدیل بر اساس بهای جدید به‌روز می‌شود. تخفیف درصدی یا ثابت از قیمت پایه کم می‌شود و قیمت مؤثر هیچ‌گاه از بهای خرید پایین‌تر نمی‌رود.</p>
+      )}
+      {variants.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-sm">
-            <thead className="text-xs text-slate-500"><tr><th className="p-2 text-right">ترکیب</th><th className="p-2 text-right">SKU</th><th className="p-2 text-right">واحد شمارش</th><th className="p-2 text-right">هر واحد چند {baseUnit} است؟</th><th className="p-2 text-right">قیمت (تومان)</th><th className="p-2 text-right">امتیاز خرید</th><th className="p-2 text-right">موجودی اولیه</th><th className="p-2">قیمت پلکانی</th><th className="p-2">استعلام تلفنی</th><th className="p-2">قابل فروش</th><th className="p-2">فعال</th><th className="p-2">حذف</th></tr></thead>
+          <table className="w-full min-w-[1450px] text-sm">
+            <thead className="text-xs text-slate-500"><tr><th className="p-2 text-right">ترکیب</th><th className="p-2 text-right">SKU</th><th className="p-2 text-right">واحد شمارش</th><th className="p-2 text-right">هر واحد چند {baseUnit} است؟</th><th className="p-2 text-right">بهای خرید انبار</th><th className="p-2 text-right">درصد سود</th><th className="p-2 text-right">قیمت پایه / قبل تخفیف</th><th className="p-2 text-right">نوع تخفیف</th><th className="p-2 text-right">مقدار تخفیف</th><th className="p-2 text-right">قیمت نهایی</th><th className="p-2 text-right">امتیاز خرید</th><th className="p-2 text-right">موجودی اولیه</th><th className="p-2">قیمت پلکانی</th><th className="p-2">استعلام تلفنی</th><th className="p-2">قابل فروش</th><th className="p-2">فعال</th><th className="p-2">حذف</th></tr></thead>
             <tbody className="divide-y">
               {variants.map((v, i) => (
                 <Fragment key={v.id ?? `${v.sku}:${i}`}><tr className={v.isActive ? "" : "opacity-50"}>
@@ -235,7 +238,12 @@ function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVaria
                   <td className="p-2"><input value={v.sku} dir="ltr" onChange={(e) => upd(i, { sku: e.target.value })} className="input" /></td>
                   <td className="p-2"><input value={v.inventoryUnit ?? baseUnit} placeholder="عدد، کیلوگرم…" onChange={(e) => upd(i, { inventoryUnit: e.target.value })} className="input" /></td>
                   <td className="p-2"><input type="number" min="1" step="1" value={v.baseUnitAmount ?? 1} onChange={(e) => upd(i, { baseUnitAmount: Number(e.target.value) })} className="input" /></td>
-                  <td className="p-2"><input type="number" value={v.price} onChange={(e) => upd(i, { price: Number(e.target.value) })} className="input" /></td>
+                  <td className="p-2"><span className="whitespace-nowrap text-xs">{Number(v.costPrice ?? baseCost).toLocaleString("fa-IR")} تومان</span></td>
+                  <td className="p-2"><input aria-label={`درصد سود تنوع ${v.title}`} type="number" min="0" max="1000" value={v.profitPercent ?? 0} onChange={(e) => upd(i, { profitPercent: Number(e.target.value) })} className="input w-24" /></td>
+                  <td className="p-2"><input aria-label={`قیمت پایه تنوع ${v.title}`} type="number" min="0" value={v.price} disabled={(v.profitPercent ?? 0) > 0} onChange={(e) => upd(i, { price: Number(e.target.value) })} className="input w-36" /><small className="mt-1 block text-[10px] text-slate-400">{(v.profitPercent ?? 0) > 0 ? "از بهای انبار و سود محاسبه می‌شود" : "مبنای سود و تخفیف"}</small></td>
+                  <td className="p-2"><select aria-label={`نوع تخفیف تنوع ${v.title}`} value={v.discountType ?? "none"} onChange={(e) => upd(i, { discountType: e.target.value as Variant["discountType"] })} className="input w-32"><option value="none">بدون تخفیف</option><option value="percent">درصدی</option><option value="fixed">مبلغ ثابت</option></select></td>
+                  <td className="p-2"><input aria-label={`مقدار تخفیف تنوع ${v.title}`} type="number" min="0" max={v.discountType === "percent" ? 100 : undefined} value={v.discountValue ?? 0} disabled={!v.discountType || v.discountType === "none"} onChange={(e) => upd(i, { discountValue: Number(e.target.value) })} className="input w-28" />{v.discountType === "fixed" && <small className="block text-[10px] text-slate-400">واحد پول فروشگاه</small>}</td>
+                  <td className="p-2 whitespace-nowrap font-bold text-emerald-800">{(() => { const cost = Number(v.costPrice ?? baseCost); const regular = (v.profitPercent ?? 0) > 0 && cost > 0 ? Math.round(cost * (100 + Number(v.profitPercent)) / 100) : Number(v.price || 0); const discount = v.discountType === "percent" ? Math.round(regular * Number(v.discountValue || 0) / 100) : v.discountType === "fixed" ? Number(v.discountValue || 0) : 0; return `${Math.max(cost, regular - discount).toLocaleString("fa-IR")} تومان`; })()}</td>
                   <td className="p-2"><input type="number" min="0" value={v.rewardPoints ?? 0} onChange={(e) => upd(i, { rewardPoints: Number(e.target.value) })} className="input" /></td>
                   <td className="p-2"><input type="number" value={v.onHand} disabled={!!v.id} title={v.id ? "موجودی از بخش انبار تغییر می‌کند" : ""} onChange={(e) => upd(i, { onHand: Number(e.target.value) })} className="input" /></td>
                   <td className="p-2"><button type="button" className="btn-sm whitespace-nowrap" onClick={() => setEditingTier(editingTier === i ? null : i)}>{editingTier === i ? "بستن" : v.quantityPriceTiers?.length ? `${v.quantityPriceTiers.length.toLocaleString("fa-IR")} بازه` : "تعریف بازه"}</button></td>
@@ -243,7 +251,7 @@ function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVaria
                   <td className="p-2 text-center"><input type="checkbox" checked={v.isSellable !== false} title={v.isSellable ? "در فروشگاه و فروش حضوری قابل عرضه است" : "فقط برای مدیریت انبار و بسته‌بندی"} onChange={(e) => upd(i, { isSellable: e.target.checked })} /></td>
                   <td className="p-2 text-center"><input type="checkbox" checked={v.isActive} onChange={(e) => upd(i, { isActive: e.target.checked })} /></td>
                   <td className="p-2 text-center"><button type="button" title="حذف نرم تنوع؛ سوابق و ارجاعات انبار حفظ می‌شوند" aria-label={`حذف تنوع ${v.title}`} onClick={() => setVariants(variants.filter((_, j) => j !== i))}><Trash2 className="mx-auto size-4 text-rose-600" /></button></td>
-                </tr>{editingTier === i && <tr><td colSpan={12} className="bg-amber-50/50 p-3"><b className="mb-2 block text-xs text-amber-950">بازه‌های تخفیف تنوع «{v.title}»</b><QuantityTierEditor value={v.quantityPriceTiers ?? []} onChange={(tiers) => upd(i, { quantityPriceTiers: tiers })} /></td></tr>}</Fragment>
+                </tr>{editingTier === i && <tr><td colSpan={17} className="bg-amber-50/50 p-3"><b className="mb-2 block text-xs text-amber-950">بازه‌های تخفیف تنوع «{v.title}»</b><QuantityTierEditor value={v.quantityPriceTiers ?? []} onChange={(tiers) => upd(i, { quantityPriceTiers: tiers })} /></td></tr>}</Fragment>
               ))}
             </tbody>
           </table>

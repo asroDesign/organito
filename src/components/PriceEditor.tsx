@@ -70,7 +70,7 @@ export function PriceEditor({ productId, variantId, cost, price, sale }: { produ
 
   return <div className="min-w-[470px]">
     <div className="grid grid-cols-3 items-end gap-2">
-      {(["cost", "price", "sale"] as const).map((key) => <label className="flex flex-col gap-1 text-[10px] text-slate-500" key={key}><span>{key === "cost" ? "هزینه خرید" : key === "price" ? "قیمت فروش" : "قبل از تخفیف"}</span><input ref={(element) => { inputs.current[key] = element; }} className="input !h-9 !px-2 text-xs" type="text" inputMode="numeric" dir="ltr" minLength={0} value={grouped(values[key])} onChange={(e) => changeValue(key, e.currentTarget)} /></label>)}
+      {(["cost", "price", "sale"] as const).map((key) => <label className="flex flex-col gap-1 text-[10px] text-slate-500" key={key}><span>{key === "cost" ? "بهای خرید انبار · فقط‌خواندنی" : key === "price" ? "قیمت فروش" : "قیمت مرجع قبل تخفیف"}</span><input ref={(element) => { inputs.current[key] = element; }} className="input !h-9 !px-2 text-xs read-only:bg-slate-100 read-only:text-slate-500" type="text" inputMode="numeric" dir="ltr" minLength={0} value={grouped(values[key])} readOnly={key === "cost"} onChange={(e) => changeValue(key, e.currentTarget)} /></label>)}
     </div>
     <p aria-live="polite" className={`mt-1 text-[10px] ${status === "error" ? "text-rose-600" : status === "saved" ? "text-emerald-700" : "text-amber-700"}`}>
       {status === "saving" ? "در حال ذخیره…" : status === "pending" ? "پس از توقف تایپ خودکار ذخیره می‌شود…" : status === "error" ? "ذخیره انجام نشد؛ دوباره مقدار را تغییر دهید." : "ذخیره شد"}

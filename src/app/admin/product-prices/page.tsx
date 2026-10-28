@@ -32,7 +32,7 @@ export default async function ProductPrices({ searchParams }: { searchParams: Pr
   const rows = result.rows as PriceRow[];
   return <>
     <PageHeader title="ویرایش سریع قیمت محصولات" subtitle={`${faNum(total)} محصول و تنوع · قیمت‌ها برای هر ردیف جداگانه ذخیره می‌شوند`} />
-    <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs leading-6 text-emerald-900">هزینه خرید و قیمت قبل از تخفیف از اطلاعات محصول خوانده می‌شوند؛ قیمت فروش برای هر تنوع مستقل است. با جستجوی نام یا SKU، ردیف موردنظر را سریع پیدا کنید.</div>
+    <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs leading-6 text-emerald-900">بهای خرید فقط از رسیدهای انبار و میانگین موزون موجودی خوانده می‌شود و در این صفحه قابل تغییر نیست. قیمت مرجع، بهای خرید نیست. تنوع‌هایی که درصد سود یا تخفیف خودکار دارند از فرم ویرایش محصول مدیریت می‌شوند.</div>
     <form className="mb-4 flex flex-wrap gap-2" action="/admin/product-prices"><input className="input !w-72" name="q" defaultValue={q} placeholder="جستجوی نام محصول یا SKU" /><input type="hidden" name="page" value="1" /><button className="btn-primary">جستجو</button>{q && <Link className="btn-ghost" href="/admin/product-prices">پاک‌کردن</Link>}</form>
     <Table head={["محصول / تنوع", "SKU", "ویرایش قیمت‌ها"]} empty={!rows.length}>
       {rows.map((r) => <tr key={`${r.product_id}:${r.variant_id ?? 0}`} className="align-top hover:bg-slate-50">
