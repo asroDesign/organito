@@ -45,6 +45,7 @@ const ADMIN_GROUPS: { label: string; icon: NavItem["icon"]; items: (NavItem & { 
     { href: "/admin/media", label: "مرکز فایل و رسانه", icon: "FileImage", perm: "PRODUCTS_EDIT" },
   ] },
   { label: "مشتریان و بازاریابی", icon: "Users", items: [
+    { href: "/admin/marketing", label: "مرکز بازاریابی", icon: "ChartNoAxesCombined", perm: ["MARKETING_MANAGE", "SMS_MANAGE"] },
     { href: "/admin/loyalty", label: "باشگاه مشتریان", icon: "Users", perm: "SMS_MANAGE" },
     { href: "/admin/campaigns", label: "کمپین‌های تبلیغاتی", icon: "MessageSquare", perm: "SMS_MANAGE" },
     { href: "/admin/automations", label: "رویدادهای خودکار", icon: "Flame", perm: "SMS_MANAGE" },

@@ -92,7 +92,7 @@ export function parseProductInput(b: Record<string, unknown>) {
     const discountType = (["none", "percent", "fixed"].includes(String(v.discountType)) ? String(v.discountType) : "none") as VariantDiscountType;
     const discountValue = discountType === "none" ? 0 : int(v.discountValue ?? 0, 0, discountType === "percent" ? 100 : 1_000_000_000_000);
     const profitPercent = int(v.profitPercent ?? 0, 0, 1000);
-    return [{ id, title, attrs, sku: str(v.sku, 60), price: int(v.price ?? 0), compareAtPrice: v.compareAtPrice === undefined ? undefined : int(v.compareAtPrice ?? 0), costPrice: v.costPrice === undefined ? undefined : int(v.costPrice ?? 0), profitPercent, discountType, discountValue, rewardPoints: int(v.rewardPoints ?? 0, 0, 1000000), quantityPriceTiers: parseTiers(v.quantityPriceTiers, `تنوع «${str(v.title, 80) || title}»`), onHand: int(v.onHand ?? 0, 0, 100000), inventoryUnit: str(v.inventoryUnit, 30) || "عدد", baseUnitAmount: int(v.baseUnitAmount ?? 1, 1, 1_000_000_000), isActive: v.isActive !== false, isSellable: v.isSellable !== false, inquiryOnly: v.inquiryOnly === true }];
+    return [{ id, title, attrs, sku: str(v.sku, 60), price: int(v.price ?? 0), regularPrice: int(v.regularPrice ?? (discountType !== "none" && v.compareAtPrice ? v.compareAtPrice : v.price) ?? 0), compareAtPrice: v.compareAtPrice === undefined ? undefined : int(v.compareAtPrice ?? 0), costPrice: v.costPrice === undefined ? undefined : int(v.costPrice ?? 0), profitPercent, discountType, discountValue, rewardPoints: int(v.rewardPoints ?? 0, 0, 1000000), quantityPriceTiers: parseTiers(v.quantityPriceTiers, `تنوع «${str(v.title, 80) || title}»`), onHand: int(v.onHand ?? 0, 0, 100000), inventoryUnit: str(v.inventoryUnit, 30) || "عدد", baseUnitAmount: int(v.baseUnitAmount ?? 1, 1, 1_000_000_000), isActive: v.isActive !== false, isSellable: v.isSellable !== false, inquiryOnly: v.inquiryOnly === true }];
   }).filter((v) => v.title).slice(0, 60) : [];
   const ensurePositiveTierPrice = (price: number, tiers: QuantityPriceTier[], label: string) => {
     if (tiers.some((tier) => (tier.discountType === "percent" ? price - Math.round(price * tier.discountValue / 100) : price - tier.discountValue) < 1)) {
@@ -101,9 +101,9 @@ export function parseProductInput(b: Record<string, unknown>) {
   };
   ensurePositiveTierPrice(int(b.basePrice ?? 0), quantityPriceTiers, "محصول");
   for (const variant of variants) {
-    try { calculateVariantPrice({ cost: 0, manualPrice: variant.price, profitPercent: variant.profitPercent, discountType: variant.discountType, discountValue: variant.discountValue }); }
+    try { calculateVariantPrice({ cost: 0, manualPrice: variant.regularPrice, profitPercent: variant.profitPercent, discountType: variant.discountType, discountValue: variant.discountValue }); }
     catch (error) { if (error instanceof Error) throw new HttpError(400, error.message); throw error; }
-    ensurePositiveTierPrice(variant.price, variant.quantityPriceTiers, `تنوع «${variant.title}»`);
+    ensurePositiveTierPrice(calculateVariantPrice({ cost: 0, manualPrice: variant.regularPrice, profitPercent: variant.profitPercent, discountType: variant.discountType, discountValue: variant.discountValue }).price, variant.quantityPriceTiers, `تنوع «${variant.title}»`);
   }
   const variantKey = (attrs: Record<string, string>) => JSON.stringify(options.map((option) => attrs[option.name] ?? ""));
   const combos = new Set(variants.map((v) => variantKey(v.attrs)));
@@ -195,7 +195,7 @@ export async function saveProduct(ctx: Ctx & { userId: number }, u: SessionUser,
           const current = v.id ? (await tx.select({ cost: productVariants.costPrice }).from(productVariants).where(eq(productVariants.id, v.id)))[0] : undefined;
           const cost = current?.cost ?? old.avgCost;
           if ((v.profitPercent > 0 || v.discountType !== "none") && cost <= 0 && v.onHand > 0) throw new HttpError(400, `برای قیمت‌گذاری تنوع «${v.title}» ابتدا بهای خرید آن را در انبار ثبت کنید`);
-          try { const priced = calculateVariantPrice({ cost, manualPrice: v.price, profitPercent: v.profitPercent, discountType: v.discountType, discountValue: v.discountValue }); validateFloor(priced.price, cost, v.quantityPriceTiers, `تنوع «${v.title}»`); }
+          try { const priced = calculateVariantPrice({ cost, manualPrice: v.regularPrice, profitPercent: v.profitPercent, discountType: v.discountType, discountValue: v.discountValue }); validateFloor(priced.price, cost, v.quantityPriceTiers, `تنوع «${v.title}»`); }
           catch (error) { if (error instanceof Error) throw new HttpError(400, error.message); throw error; }
         }
       }
@@ -236,7 +236,7 @@ export async function saveProduct(ctx: Ctx & { userId: number }, u: SessionUser,
           if ((current.onHand || current.reserved) && (v.inventoryUnit !== current.inventoryUnit || v.baseUnitAmount !== current.baseUnitAmount)) throw new HttpError(400, `واحد یا ضریب تبدیل تنوع «${current.title}» تا زمان صفرشدن موجودی آن قابل تغییر نیست`);
           keep.add(current.id);
           const cost = current.costPrice ?? old?.avgCost ?? 0;
-          const priced = calculateVariantPrice({ cost, manualPrice: v.price, profitPercent: v.profitPercent, discountType: v.discountType, discountValue: v.discountValue });
+          const priced = calculateVariantPrice({ cost, manualPrice: v.regularPrice, profitPercent: v.profitPercent, discountType: v.discountType, discountValue: v.discountValue });
           const nextReferencePrice = v.discountType !== "none" ? priced.compareAtPrice : v.compareAtPrice ?? current.compareAtPrice ?? 0;
           await tx.update(productVariants).set({ title: v.title, attrs: v.attrs, sku: v.sku, price: priced.price, compareAtPrice: nextReferencePrice, profitPercent: v.profitPercent, discountType: v.discountType, discountValue: v.discountValue, rewardPoints: v.rewardPoints, quantityPriceTiers: v.quantityPriceTiers, inventoryUnit: v.inventoryUnit, baseUnitAmount: v.baseUnitAmount, isActive: v.isActive, isSellable: v.isSellable, inquiryOnly: v.inquiryOnly }).where(eq(productVariants.id, current.id));
           if ((current.price ?? input.data.basePrice) !== priced.price || (current.compareAtPrice ?? 0) !== nextReferencePrice) {
@@ -244,7 +244,7 @@ export async function saveProduct(ctx: Ctx & { userId: number }, u: SessionUser,
           }
         } else {
           if ((v.profitPercent > 0 || v.discountType !== "none") && (old?.avgCost ?? 0) <= 0 && v.onHand > 0) throw new HttpError(400, `برای قیمت‌گذاری تنوع «${v.title}» ابتدا بهای خرید آن را در انبار ثبت کنید`);
-          const priced = calculateVariantPrice({ cost: old?.avgCost ?? 0, manualPrice: v.price, profitPercent: v.profitPercent, discountType: v.discountType, discountValue: v.discountValue });
+          const priced = calculateVariantPrice({ cost: old?.avgCost ?? 0, manualPrice: v.regularPrice, profitPercent: v.profitPercent, discountType: v.discountType, discountValue: v.discountValue });
           const referencePrice = v.discountType !== "none" ? priced.compareAtPrice : v.compareAtPrice ?? 0;
           const [nv] = await tx.insert(productVariants).values({ productId, title: v.title, attrs: v.attrs, sku: v.sku || `${input.data.sku}-${existing.length + keep.size + 1}`, price: priced.price, compareAtPrice: referencePrice, profitPercent: v.profitPercent, discountType: v.discountType, discountValue: v.discountValue, rewardPoints: v.rewardPoints, quantityPriceTiers: v.quantityPriceTiers, inventoryUnit: v.inventoryUnit, baseUnitAmount: v.baseUnitAmount, onHand: v.onHand, isActive: v.isActive, isSellable: v.isSellable, inquiryOnly: v.inquiryOnly }).returning();
           await tx.insert(productPriceHistory).values({ productId, scope: "variant", variantId: nv.id, price: priced.price, referencePrice, source: "variant_created", changedBy: ctx.userId });

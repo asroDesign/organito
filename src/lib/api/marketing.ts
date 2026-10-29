@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, ilike, isNull, lt, gt, lte, or, sql, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { carrierRates, carriers, discountCodes, festivals, users, variantScheduledDiscounts, productVariants, products } from "@/db/schema";
+import { carrierRates, carriers, discountCodes, festivals, users, variantScheduledDiscounts, productVariants, products, settings } from "@/db/schema";
 import { requireApi } from "../auth";
 import { audit } from "../audit";
 import { editShipmentInfo } from "../services/orders";
@@ -28,6 +28,19 @@ function dateTime(v: unknown): Date {
 }
 
 export const marketingRoutes: Route[] = [
+  { method: "POST", pattern: "admin/marketing/settings", handler: async (req, _p, meta) => {
+    const user = await requireApi();
+    if (!user.permissions.some((permission) => permission === "MARKETING_MANAGE" || permission === "SMS_MANAGE")) throw new HttpError(403, "دسترسی غیرمجاز");
+    const b = await body(req);
+    const changes: Record<string, number> = {};
+    if ("loyaltyPointValue" in b) changes.loyaltyPointValue = int(b.loyaltyPointValue, 1, 1_000_000_000);
+    if ("referralRewardPercent" in b) changes.referralRewardPercent = int(b.referralRewardPercent, 0, 100);
+    if ("reviewRewardPoints" in b) changes.reviewRewardPoints = int(b.reviewRewardPoints, 0, 1_000_000);
+    if (!Object.keys(changes).length) throw new HttpError(400, "تنظیمی برای ذخیره ارسال نشده است");
+    for (const [key, value] of Object.entries(changes)) await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+    await audit(db, { userId: user.id, ...meta }, "marketing.loyalty_settings.update", "settings", null, null, changes);
+    return { ok: true, ...changes };
+  } },
   { method: "GET", pattern: "admin/discounts/customers", handler: async (req) => {
     await requireApi("MARKETING_MANAGE");
     const q = str(req.nextUrl.searchParams.get("q"), 100).trim();

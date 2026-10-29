@@ -424,7 +424,8 @@ export async function payOrder(ctx: Ctx & { userId: number }, orderId: number, i
     }
     if (buyer) await syncCustomerLoyaltyTier(tx, { userId: buyer.id, phone: buyer.phone, reason: `پرداخت سفارش ${o.number}`, refType: "order_paid", refId: o.id });
     if (buyer?.referredById) {
-      const points = Math.floor((o.total * 0.05) / 1000);
+      const referralPercent = Math.max(0, Math.min(100, Number(settingsNow.referralRewardPercent) || 0));
+      const points = Math.floor((o.total * referralPercent / 100) / 1000);
       if (points > 0) {
         const [award] = await tx.insert(referralAwards).values({ orderId: o.id, buyerId: buyer.id, referrerId: buyer.referredById, points }).onConflictDoNothing().returning({ id: referralAwards.id });
         if (award) {

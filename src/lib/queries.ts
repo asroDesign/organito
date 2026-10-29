@@ -30,10 +30,10 @@ export async function listShopProducts(f: ShopFilters, limit = 200) {
   if (f.make) conds.push(sql`(${products.organicInfo}->'suitableFor') ? ${f.make}`);
   const offerAgg = sql`(select json_build_object('min', min(coalesce(o.sale_price, o.price)), 'max', max(coalesce(o.sale_price, o.price)), 'sellers', count(*), 'avail', coalesce(sum(greatest(o.stock - o.reserved, 0)),0), 'rating', max(s.rating))
     from seller_offers o join sellers s on s.id = o.seller_id where o.product_id = ${products.id} and o.status = 'approved' and s.status = 'approved' and not s.restricted)`;
-  const varAgg = sql`(select json_build_object('min', min(v.price) filter (where v.is_sellable and not v.inquiry_only), 'avail', coalesce(sum(greatest(v.on_hand - v.reserved,0)) filter (where v.is_sellable),0), 'has', count(*) > 0, 'sellable', count(*) filter (where v.is_sellable) > 0) from product_variants v where v.product_id = ${products.id} and v.is_active)`;
+  const varAgg = sql`(select json_build_object('min', min(v.price) filter (where v.is_sellable and not v.inquiry_only), 'reference', (select case when coalesce(vr.compare_at_price,0) > vr.price then vr.compare_at_price else 0 end from product_variants vr where vr.product_id = ${products.id} and vr.is_active and vr.is_sellable and not vr.inquiry_only order by vr.price asc limit 1), 'avail', coalesce(sum(greatest(v.on_hand - v.reserved,0)) filter (where v.is_sellable),0), 'has', count(*) > 0, 'sellable', count(*) filter (where v.is_sellable) > 0) from product_variants v where v.product_id = ${products.id} and v.is_active)`;
   const rev = sql<{ avg: number | null; n: number }>`(select json_build_object('avg', round(avg(r.rating)::numeric, 1), 'n', count(*)) from reviews r where r.product_id = ${products.id} and r.status = 'approved')`;
   const sold = sql<number>`(select coalesce(sum(oi.qty),0)::int from order_items oi join orders o on o.id = oi.order_id where oi.product_id = ${products.id} and o.payment_status = 'paid')`;
-  const rows = await db.select({ p: products, agg: sql<{ min: number | null; max: number | null; sellers: number; avail: number; rating: number | null }>`${offerAgg}`, va: sql<{ min: number | null; avail: number; has: boolean; sellable: boolean }>`${varAgg}`, sold, rev, cat: categories.name })
+  const rows = await db.select({ p: products, agg: sql<{ min: number | null; max: number | null; sellers: number; avail: number; rating: number | null }>`${offerAgg}`, va: sql<{ min: number | null; reference: number | null; avail: number; has: boolean; sellable: boolean }>`${varAgg}`, sold, rev, cat: categories.name })
     .from(products).leftJoin(categories, eq(categories.id, products.categoryId)).where(and(...conds))
     .orderBy(f.sort === "new" ? desc(products.createdAt) : desc(products.updatedAt)).limit(limit);
   const [fests, st] = await Promise.all([activeFestivals(), getSettings()]);
@@ -42,12 +42,14 @@ export async function listShopProducts(f: ShopFilters, limit = 200) {
     const hasVar = !!va.has;
     const hasSellableVariant = !!va.sellable;
     const centralAvail = p.source === "central" ? (hasVar ? Number(va.avail) : Math.max(0, p.onHand - p.reserved)) : 0;
-    const prices = p.inquiryOnly ? [] : [...(p.source === "central" && (hasVar ? va.min : p.basePrice) ? [Number(hasVar ? va.min : p.basePrice)] : []), ...(agg.min ? [Number(agg.min), Number(agg.max)] : [])].filter((price) => Number.isFinite(price) && price > 0);
+    const centralPrice = p.source === "central" ? Number(hasVar ? va.min : p.basePrice) : 0;
+    const prices = p.inquiryOnly ? [] : [...(centralPrice ? [centralPrice] : []), ...(agg.min ? [Number(agg.min), Number(agg.max)] : [])].filter((price) => Number.isFinite(price) && price > 0);
     const available = centralAvail + Number(agg.avail);
     const fest = festivalFor(fests, p.id, p.categoryId);
     const minList = prices.length ? Math.min(...prices) : 0;
     const minPrice = fest ? applyPct(minList, fest.discountPercent) : minList;
-    const compareAt = fest ? minList : p.compareAtPrice > minList ? p.compareAtPrice : 0;
+    const centralReference = hasVar ? Number(va.reference ?? 0) : Number(p.compareAtPrice ?? 0);
+    const compareAt = fest ? minList : centralPrice === minList && centralReference > minList ? centralReference : p.compareAtPrice > minList ? p.compareAtPrice : 0;
     return {
       id: p.id, slug: p.slug, nameFa: p.nameFa, brand: p.brand, sku: p.sku, partNumber: p.partNumber, authenticity: p.authenticity, certifiedOrganic: p.certifiedOrganic, certificationLabel: st.organicBadgeLabel, country: p.country, categoryId: p.categoryId, inquiryOnly: p.inquiryOnly || (hasVar && !va.min && !agg.min), priceUnavailable: prices.length === 0,
       imageId: p.mainImageId, category: cat, minPrice, listPrice: minList, maxPrice: prices.length ? Math.max(...prices) : 0, compareAt,

@@ -128,6 +128,7 @@ export const DEFAULT_SETTINGS = {
   reviewAutoApprove: 0,
   reviewRewardPoints: 10,
   loyaltyPointValue: 1000,
+  referralRewardPercent: 5,
   loyaltyTiersEnabled: 0,
   loyaltyTierRules: [
     { code: "bronze", name: "برنزی", minimumSpend: 0, pointsMultiplierBps: 10000 },
