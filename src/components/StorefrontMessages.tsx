@@ -35,7 +35,7 @@ export function StorefrontMessages({ announcement, popups }: Props) {
   const [activePopup, setActivePopup] = useState<Popup | null>(null);
   const printPath = /^\/print(?:\/|$)/.test(pathname);
   const rootSegment = pathname.split("/")[1] ?? "";
-  const blockedPath = !pathname || ["admin", "seller", "customer", "login", "register", "forgot-password", "reset-password", "api"].includes(rootSegment) || pathname === "/home-builder-preview";
+  const blockedPath = !pathname || ["admin", "seller", "customer", "orders", "print", "login", "register", "forgot-password", "reset-password", "api"].includes(rootSegment) || pathname === "/home-builder-preview";
   const popupCandidates = useMemo(() => popups.filter((popup) => popup.enabled && popup.productIds.length > 0), [popups]);
 
   useEffect(() => {
