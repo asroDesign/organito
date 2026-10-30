@@ -6,6 +6,7 @@ import { requirePage } from "@/lib/auth";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { ActionButton } from "@/components/client";
 import { FestivalCreateForm } from "@/components/FestivalCreateForm";
+import { FestivalEditButton } from "@/components/FestivalCreateForm";
 import { Countdown } from "@/components/Countdown";
 import { categoryOptions } from "@/lib/queries";
 import { faNum, jdate } from "@/lib/util";
@@ -35,6 +36,7 @@ export default async function Festivals() {
                   </div>
                   <div className="flex items-center gap-2">
                     {live ? <><Badge tone="green">در حال اجرا</Badge><Countdown to={f.endsAt.toISOString()} compact /></> : f.startsAt > now ? <Badge tone="blue">زمان‌بندی‌شده</Badge> : f.endsAt < now ? <Badge tone="red">پایان‌یافته</Badge> : <Badge>غیرفعال</Badge>}
+                    <FestivalEditButton festival={{id:f.id,title:f.title,description:f.description,color:f.color,discountPercent:f.discountPercent,startsAt:new Date(f.startsAt.getTime()+210*60_000).toISOString().slice(0,10),endsAt:new Date(f.endsAt.getTime()+210*60_000).toISOString().slice(0,10),productIds:f.productIds,categoryIds:f.categoryIds,isActive:f.isActive}} products={productList} categories={cats.map(c=>({id:c.id,name:c.name}))}/>
                     <ActionButton url={`/api/admin/festivals/${f.id}`} data={{ isActive: !f.isActive }} className="btn-sm">{f.isActive ? "توقف" : "فعال‌سازی"}</ActionButton>
                   </div>
                 </div>
