@@ -24,10 +24,18 @@ function safeHref(href: string) {
 }
 
 export function StorefrontMessages({ announcement, popups }: Props) {
-  const pathname = usePathname() ?? "/";
+  const routePathname = usePathname();
+  // The root layout wraps both storefront and authenticated areas. Keep the
+  // messages hidden until Next has resolved the route, then allow only public
+  // storefront paths to render them. An unresolved pathname must never look
+  // like the storefront root (which could briefly flash the announcement in
+  // an admin page during navigation/hydration).
+  const rawPathname = routePathname?.split(/[?#]/, 1)[0]?.toLowerCase() ?? "";
+  const pathname = rawPathname.length > 1 ? rawPathname.replace(/\/+$/, "") : rawPathname;
   const [activePopup, setActivePopup] = useState<Popup | null>(null);
   const printPath = /^\/print(?:\/|$)/.test(pathname);
-  const blockedPath = /^\/(admin|seller|customer|login|register|forgot-password|reset-password|api)(\/|$)/.test(pathname) || pathname === "/home-builder-preview";
+  const rootSegment = pathname.split("/")[1] ?? "";
+  const blockedPath = !pathname || ["admin", "seller", "customer", "login", "register", "forgot-password", "reset-password", "api"].includes(rootSegment) || pathname === "/home-builder-preview";
   const popupCandidates = useMemo(() => popups.filter((popup) => popup.enabled && popup.productIds.length > 0), [popups]);
 
   useEffect(() => {
