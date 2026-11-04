@@ -29,6 +29,51 @@ function faqs(v: unknown) {
 }
 
 export const extraRoutes: Route[] = [
+  { method: "POST", pattern: "admin/product-prices/bulk", handler: async (req, _p, m) => {
+    const u = await requireApi("PRODUCTS_EDIT"), b = await body(req);
+    const categoryId = b.categoryId ? int(b.categoryId, 1) : null;
+    const mode = b.mode === "fixed" ? "fixed" : b.mode === "percent" ? "percent" : null;
+    const direction = b.direction === "decrease" ? -1 : b.direction === "increase" ? 1 : 0;
+    const amount = int(b.amount, 1, 1_000_000_000);
+    if (!mode || !direction || (mode === "percent" && amount > 90)) throw new HttpError(400, "نوع و مقدار تغییر قیمت معتبر نیست");
+    const result = await db.transaction(async (tx) => {
+      const selectedProducts = await tx.select().from(products).where(and(sql`${products.status} <> 'deleted'`, categoryId ? eq(products.categoryId, categoryId) : sql`true`)).for("update");
+      if (selectedProducts.length > 10_000) throw new HttpError(400, "تعداد محصولات بیش از سقف مجاز برای یک عملیات است");
+      const ids = selectedProducts.map((p) => p.id);
+      if (!ids.length) return { products: 0, variants: 0 };
+      const variants = await tx.select().from(productVariants).where(and(inArray(productVariants.productId, ids), eq(productVariants.isActive, true), isNull(productVariants.deletedAt))).for("update");
+      const withVariants = new Set(variants.map((v) => v.productId));
+      const byId = new Map(selectedProducts.map((p) => [p.id, p]));
+      const targets = [
+        ...selectedProducts.filter((p) => !withVariants.has(p.id)).map((p) => ({ product: p, variant: null as typeof variants[number] | null, price: p.basePrice, cost: p.avgCost })),
+        ...variants.map((v) => { const p = byId.get(v.productId)!; return { product: p, variant: v, price: v.price ?? p.basePrice, cost: v.costPrice ?? p.avgCost }; }),
+      ];
+      for (const row of targets) {
+        if (row.variant && (row.variant.profitPercent > 0 || row.variant.discountType !== "none")) throw new HttpError(400, `تنوع «${row.product.nameFa} · ${row.variant.title}» قیمت‌گذاری خودکار دارد؛ ابتدا تنظیم قیمت خودکار آن را تعیین تکلیف کنید`);
+        const delta = mode === "percent" ? Math.round(row.price * amount / 100) : amount;
+        const next = row.price + direction * delta;
+        if (next < row.cost) throw new HttpError(400, `تغییر قیمت باعث می‌شود قیمت «${row.product.nameFa}${row.variant ? ` · ${row.variant.title}` : ""}» از بهای خرید انبار کمتر شود`);
+      }
+      let productCount = 0, variantCount = 0;
+      for (const row of targets) {
+        const delta = mode === "percent" ? Math.round(row.price * amount / 100) : amount;
+        const price = row.price + direction * delta;
+        if (price === row.price) continue;
+        if (row.variant) {
+          await tx.update(productVariants).set({ price }).where(eq(productVariants.id, row.variant.id));
+          await tx.insert(productPriceHistory).values({ productId: row.product.id, scope: "variant", variantId: row.variant.id, price, referencePrice: row.variant.compareAtPrice ?? 0, source: "bulk_quick_price_edit", changedBy: u.id });
+          variantCount++;
+        } else {
+          await tx.update(products).set({ basePrice: price, updatedAt: new Date() }).where(eq(products.id, row.product.id));
+          await tx.insert(productPriceHistory).values({ productId: row.product.id, scope: "product", price, referencePrice: row.product.compareAtPrice, source: "bulk_quick_price_edit", changedBy: u.id });
+          productCount++;
+        }
+      }
+      await audit(tx, { userId: u.id, ...m }, "product.price_bulk_update", "product", categoryId ?? 0, null, { categoryId, mode, direction: direction > 0 ? "increase" : "decrease", amount, products: productCount, variants: variantCount });
+      return { products: productCount, variants: variantCount };
+    });
+    return { ok: true, ...result };
+  } },
   { method: "POST", pattern: "admin/product-prices", handler: async (req, _p, m) => {
     const u = await requireApi("PRODUCTS_EDIT"), b = await body(req), productId = int(b.productId, 1);
     const price = int(b.price ?? 0, 0, 1_000_000_000_000), sale = int(b.sale ?? 0, 0, 1_000_000_000_000);

@@ -6,6 +6,8 @@ import { paginationParams } from "@/lib/pagination";
 import { PageHeader, Table, Td, Img } from "@/components/ui";
 import { Pagination } from "@/components/Pagination";
 import { PriceEditor } from "@/components/PriceEditor";
+import { BulkPriceAdjustment } from "@/components/BulkPriceAdjustment";
+import { categoryOptions } from "@/lib/queries";
 import { faNum } from "@/lib/util";
 
 type PriceRow = { product_id: number; variant_id: number | null; name_fa: string; sku: string; variant_title: string | null; cost_price: number | string; price: number | string; sale_price: number | string; image_id: number | null };
@@ -14,6 +16,7 @@ export default async function ProductPrices({ searchParams }: { searchParams: Pr
   await requirePage({ perm: "PRODUCTS_EDIT" });
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().slice(0, 100);
+  const categories = await categoryOptions();
   const needle = `%${q}%`;
   const rowsSql = sql`(
     SELECT p.id AS product_id, NULL::int AS variant_id, p.name_fa, p.sku, NULL::text AS variant_title,
@@ -31,7 +34,7 @@ export default async function ProductPrices({ searchParams }: { searchParams: Pr
   const result = await db.execute(sql`SELECT product_id, variant_id, name_fa, sku, variant_title, cost_price, price, sale_price, image_id FROM ${rowsSql} ${filter} ORDER BY name_fa, variant_id NULLS FIRST, product_id LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
   const rows = result.rows as PriceRow[];
   return <>
-    <PageHeader title="ویرایش سریع قیمت محصولات" subtitle={`${faNum(total)} محصول و تنوع · قیمت‌ها برای هر ردیف جداگانه ذخیره می‌شوند`} />
+    <div className="flex flex-wrap items-start justify-between gap-3"><PageHeader title="ویرایش سریع قیمت محصولات" subtitle={`${faNum(total)} محصول و تنوع · قیمت‌ها برای هر ردیف جداگانه ذخیره می‌شوند`} /><BulkPriceAdjustment categories={categories.map(category => ({id:category.id,name:category.name}))}/></div>
     <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs leading-6 text-emerald-900">بهای خرید فقط از رسیدهای انبار و میانگین موزون موجودی خوانده می‌شود و در این صفحه قابل تغییر نیست. قیمت مرجع، بهای خرید نیست. تنوع‌هایی که درصد سود یا تخفیف خودکار دارند از فرم ویرایش محصول مدیریت می‌شوند.</div>
     <form className="mb-4 flex flex-wrap gap-2" action="/admin/product-prices"><input className="input !w-72" name="q" defaultValue={q} placeholder="جستجوی نام محصول یا SKU" /><input type="hidden" name="page" value="1" /><button className="btn-primary">جستجو</button>{q && <Link className="btn-ghost" href="/admin/product-prices">پاک‌کردن</Link>}</form>
     <Table head={["محصول / تنوع", "SKU", "ویرایش قیمت‌ها"]} empty={!rows.length}>
