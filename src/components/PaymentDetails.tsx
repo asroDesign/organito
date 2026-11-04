@@ -29,7 +29,7 @@ export async function PaymentDetails({ pays, orderId, canManage }: { pays: P[]; 
           </div>
           {p.userAgent && <div className="mt-1 truncate text-[10px] text-slate-400" dir="ltr" title={p.userAgent}>{p.userAgent}</div>}
           {p.note && <div className="mt-1">توضیح: {p.note}</div>}
-          {p.receiptMediaId && <a href={`/api/media/${p.receiptMediaId}`} target="_blank" className="mt-2 inline-block">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/api/media/${p.receiptMediaId}`} alt="فیش" className="h-24 rounded-lg border" /></a>}
+          {p.receiptMediaId && <a href={`/api/media/${p.receiptMediaId}`} target="_blank" className="mt-2 inline-block">{/* eslint-disable-next-line @next/next/no-img-element */}<img loading="lazy" decoding="async" src={`/api/media/${p.receiptMediaId}`} alt="فیش" className="h-24 rounded-lg border" /></a>}
           {canManage && p.status === "pending_verification" && (
             <div className="mt-3 flex gap-2">
               <ActionButton url={`/api/admin/orders/${orderId}/payment`} data={{ action: "verify", paymentId: p.id }} confirm="پرداخت تأیید و سفارش پرداخت‌شده شود؟" className="btn-success">تأیید پرداخت</ActionButton>

@@ -47,7 +47,7 @@ export default async function SellerDetail({ params }: { params: Promise<{ id: s
                   <div key={d.id} className="flex gap-3 rounded-xl border border-slate-200 p-3">
                     {d.mediaId ? (mime === "application/pdf"
                       ? <a href={`/api/media/${d.mediaId}`} target="_blank" className="grid h-24 w-24 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-600"><FileText className="h-10 w-10" /></a>
-                      : <a href={`/api/media/${d.mediaId}`} target="_blank" className="shrink-0">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/api/media/${d.mediaId}`} alt={d.title} className="h-24 w-24 rounded-lg border object-cover transition hover:scale-105" /></a>)
+                      : <a href={`/api/media/${d.mediaId}`} target="_blank" className="shrink-0">{/* eslint-disable-next-line @next/next/no-img-element */}<img loading="lazy" decoding="async" src={`/api/media/${d.mediaId}`} alt={d.title} className="h-24 w-24 rounded-lg border object-cover transition hover:scale-105" /></a>)
                       : <div className="grid h-24 w-24 shrink-0 place-items-center rounded-lg border border-dashed text-xs text-slate-400">بدون فایل</div>}
                     <div className="min-w-0 flex-1 space-y-1 text-xs">
                       <b className="block text-sm">{d.title}{d.required && <span className="text-rose-500"> *</span>}</b>

@@ -26,7 +26,7 @@ async function uploadFile(file: File): Promise<number> {
 function DocThumb({ id, mime }: { id: number; mime: string | null }) {
   return mime === "application/pdf"
     ? <a href={`/api/media/${id}`} target="_blank" className="grid h-16 w-16 place-items-center rounded-lg border bg-rose-50 text-rose-600"><FileText className="h-7 w-7" /><span className="-mt-3 text-[9px] font-bold">PDF</span></a>
-    : <a href={`/api/media/${id}`} target="_blank">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/api/media/${id}`} alt="" className="h-16 w-16 rounded-lg border object-cover" /></a>;
+    : <a href={`/api/media/${id}`} target="_blank">{/* eslint-disable-next-line @next/next/no-img-element */}<img loading="lazy" decoding="async" src={`/api/media/${id}`} alt="" className="h-16 w-16 rounded-lg border object-cover" /></a>;
 }
 
 export function SellerKycForm(p: Props) {

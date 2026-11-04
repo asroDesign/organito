@@ -78,7 +78,7 @@ export function StorefrontMessages({ announcement, popups }: Props) {
     {activePopup && !printPath && <Modal title={activePopup.title} onClose={() => setActivePopup(null)}>
       <div className="overflow-hidden rounded-2xl border border-amber-200 bg-white">
         {activePopup.imageId > 0 ? <Link href={productLink} onClick={() => setActivePopup(null)} className="block max-h-64 overflow-hidden bg-amber-50">
-          <img src={`/api/media/${activePopup.imageId}`} alt={activePopup.title} className="max-h-64 w-full object-cover" />
+          <img loading="lazy" decoding="async" src={`/api/media/${activePopup.imageId}`} alt={activePopup.title} className="max-h-64 w-full object-cover" />
         </Link> : <div className="grid min-h-36 place-items-center bg-gradient-to-br from-amber-100 via-yellow-50 to-orange-100 text-amber-700"><Sparkles className="size-12" aria-hidden="true" /></div>}
         <div className="p-5 text-center sm:p-7">
           <span className="mx-auto inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900"><Tag className="size-3.5"/>{activePopup.productIds.length.toLocaleString("fa-IR")} محصول منتخب</span>

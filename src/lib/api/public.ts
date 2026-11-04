@@ -16,7 +16,7 @@ import { sendSms, sendDirectSms } from "../sms";
 import { dispatchProductAlertEvents } from "../services/product-alerts";
 import { body, idParam, type Route } from "./router";
 import { newMediaPath, readMediaFile, removeMediaFile, writeMediaFile } from "../media-storage";
-import { preferredImageFormats } from "../media-processing";
+import { createProductImageVariants, preferredImageFormats } from "../media-processing";
 import { applyUploadWatermark } from "../watermark";
 import { analyticsSessionFromCookie } from "../analytics";
 
@@ -297,8 +297,14 @@ export const publicRoutes: Route[] = [
       if (!u || (u.id !== m.uploadedBy && !u.staff)) throw new HttpError(404, "یافت نشد");
     }
     let pathToRead = m.storagePath, contentType = m.mime, generatedImageVariant = false;
+    const namedVariant = req.nextUrl.searchParams.get("variant");
+    if (m.mime.startsWith("image/") && ["card", "gallery"].includes(namedVariant ?? "")) {
+      const variant = namedVariant === "card" ? "card-webp" : "gallery-webp";
+      const [selected] = await db.select({ storagePath: mediaVariants.storagePath, mime: mediaVariants.mime }).from(mediaVariants).where(and(eq(mediaVariants.mediaId, id), eq(mediaVariants.variant, variant))).limit(1);
+      if (selected) { pathToRead = selected.storagePath; contentType = selected.mime; }
+    }
     const requestedWidth = Number(req.nextUrl.searchParams.get("w"));
-    if (m.mime.startsWith("image/") && [320, 640, 960, 1280, 1600].includes(requestedWidth)) {
+    if (namedVariant !== "original" && !["card", "gallery"].includes(namedVariant ?? "") && m.mime.startsWith("image/") && [320, 640, 960, 1280, 1600].includes(requestedWidth)) {
       const formats = preferredImageFormats(req.headers.get("accept"));
       if (formats.length) {
         const candidates = formats.map((format) => `${requestedWidth}-${format}`);
@@ -309,10 +315,20 @@ export const publicRoutes: Route[] = [
     }
     let content:Buffer;
     try{content=await readMediaFile(pathToRead)}catch{if(pathToRead!==m.storagePath){try{content=await readMediaFile(m.storagePath);contentType=m.mime}catch{throw new HttpError(404,"فایل در دایرکتوری مدیا یافت نشد")}}else if(m.externalUrl&&/^https:\/\//i.test(m.externalUrl))return Response.redirect(m.externalUrl,307);else throw new HttpError(404,"فایل در دایرکتوری مدیا یافت نشد")}
+    if (["card", "gallery"].includes(namedVariant ?? "") && pathToRead === m.storagePath && m.mime.startsWith("image/")) {
+      try {
+        const width = namedVariant === "card" ? 480 : 1600;
+        content = await sharp(content, { failOn: "error", limitInputPixels: 40_000_000 }).rotate()
+          .resize({ width, height: width, fit: namedVariant === "card" ? "cover" : "inside", withoutEnlargement: true })
+          .webp({ quality: namedVariant === "card" ? 72 : 84, effort: 4 }).toBuffer();
+        contentType = "image/webp";
+        generatedImageVariant = true;
+      } catch { /* Keep the original available when a legacy file cannot be decoded. */ }
+    }
     // Older uploads may not have pre-generated responsive variants. Resize and
     // encode those on demand instead of sending a multi-megabyte original to
     // the product page's 320/640/960px image slots.
-    if (pathToRead === m.storagePath && m.mime.startsWith("image/") && [320, 640, 960, 1280, 1600].includes(requestedWidth) && ["image/jpeg", "image/png", "image/webp"].includes(m.mime)) {
+    if (namedVariant !== "original" && pathToRead === m.storagePath && m.mime.startsWith("image/") && [320, 640, 960, 1280, 1600].includes(requestedWidth) && ["image/jpeg", "image/png", "image/webp"].includes(m.mime)) {
       const formats = preferredImageFormats(req.headers.get("accept"));
       const format = formats.includes("avif") && sharp.format.avif?.output?.file ? "avif" : formats.includes("webp") ? "webp" : null;
       if (format) {
@@ -390,8 +406,20 @@ export const publicRoutes: Route[] = [
       destinationFolderId = destination.id;
       if (destination.created) await audit(db, { userId: u.id, ...m }, "media.folder.create", "media_folder", destination.id, null, { name: folderName, slug: folderSlug, automatic: true });
     }
-    const storagePath=newMediaPath(filename);await writeMediaFile(storagePath,buf);
+    const extByMime: Record<string, string> = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif" };
+    const storagePath=newMediaPath(real.startsWith("image/") ? `original${extByMime[real] ?? ""}` : filename);await writeMediaFile(storagePath,buf);
     let row:{id:number}|undefined;try{[row]=await db.insert(media).values({ filename, alt: str(form?.get("alt"), 190) || null, folderId: destinationFolderId, mime: real, size: buf.length, storagePath, uploadedBy: u.id, isPublic: kind === "editor" || kind === "library" || kind === "profile" }).returning({ id: media.id })}catch(error){await removeMediaFile(storagePath);throw error}if(!row){await removeMediaFile(storagePath);throw new HttpError(500,"ثبت فایل انجام نشد")}
+    if (real.startsWith("image/") && ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(real)) {
+      let variants: Awaited<ReturnType<typeof createProductImageVariants>> = [];
+      try {
+        variants = await createProductImageVariants(row.id, buf);
+        await db.insert(mediaVariants).values(variants.map((variant) => ({ mediaId: row!.id, ...variant })));
+      } catch (error) {
+        await db.delete(media).where(eq(media.id, row.id));
+        await Promise.all([removeMediaFile(storagePath), ...variants.map((variant) => removeMediaFile(variant.storagePath))]);
+        throw new HttpError(400, `ساخت نسخه‌های WebP تصویر ناموفق بود: ${(error as Error).message}`);
+      }
+    }
     await audit(db, { userId: u.id, ...m }, "media.upload", "media", row.id, null, { filename, size: buf.length, kind });
     return { id: row.id, url: `/api/media/${row.id}`, mime: real, folderId: destinationFolderId };
   } },

@@ -152,7 +152,7 @@ export function CartView({ loggedIn, userId = null, defaultName, defaultPhone, s
                   <li key={l.key} className="p-4">
                     <div className="flex gap-3 sm:gap-4">
                       <Link href={`/products/${l.slug}`} className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-100 bg-slate-50">
-                        {l.imageId ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/media/${l.imageId}`} alt={l.title} className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-3xl">⚙️</div>}
+                        {l.imageId ? /* eslint-disable-next-line @next/next/no-img-element */ <img loading="lazy" decoding="async" src={`/api/media/${l.imageId}`} alt={l.title} className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-3xl">⚙️</div>}
                       </Link>
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
@@ -265,7 +265,7 @@ export function CartView({ loggedIn, userId = null, defaultName, defaultPhone, s
               <b className="text-xs text-slate-600">روش پرداخت</b>
               {visibleGateways.map((gateway) => <label key={gateway.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm ${payMethod === "gateway" && selectedGateway === gateway.id ? "border-emerald-500 bg-emerald-50" : "border-slate-200"}`}>
                 <input type="radio" name="payment-gateway" checked={payMethod === "gateway" && selectedGateway === gateway.id} onChange={() => { setSelectedGateway(gateway.id); setPayMethod("gateway"); }} />
-                {gateway.iconId > 0 ? <img src={`/api/media/${gateway.iconId}`} alt={`آیکن ${gateway.label}`} className="h-9 w-9 rounded-lg bg-white object-contain p-1" /> : <span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-100 text-[10px] font-black text-amber-900">{gateway.label.slice(0, 2)}</span>}
+                {gateway.iconId > 0 ? <img loading="lazy" decoding="async" src={`/api/media/${gateway.iconId}`} alt={`آیکن ${gateway.label}`} className="h-9 w-9 rounded-lg bg-white object-contain p-1" /> : <span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-100 text-[10px] font-black text-amber-900">{gateway.label.slice(0, 2)}</span>}
                 <span><b>پرداخت آنلاین با {gateway.label}</b><div className="text-[11px] text-slate-500">{gateway.id === "torobpay" || gateway.id === "snappay" ? "پرداخت اعتباری؛ شرایط خرید در لحظه بررسی می‌شود" : "پرداخت از همه کارت‌های عضو شتاب"}</div>{gateway.id === "snappay" && snapOffer?.eligible && <div className="mt-1 text-xs leading-5 text-slate-700"><b>{snapOffer.titleMessage}</b>{snapOffer.description && <div>{snapOffer.description}</div>}</div>}</span>
               </label>)}
               {checkingTorob && <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">در حال بررسی امکان پرداخت ترب‌پی…</div>}

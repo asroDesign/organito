@@ -49,7 +49,7 @@ export default async function AdminSupplyDetail({ params }: { params: Promise<{ 
           <KV k="روش" v={r.method} /><KV k="کد محصول" v={<span dir="ltr">{r.partNumber || "—"}</span>} /><KV k="نرمال‌شده" v={<span dir="ltr">{r.normalizedPn || "—"}</span>} />
           <KV k="نام محصول" v={r.partName || "—"} /><KV k="محصول" v={`${r.carMake ?? ""} ${r.carModel ?? ""} ${r.carYear ?? ""}`} /><KV k="بارکد" v={<span dir="ltr">{r.vin ?? "—"}</span>} />
           <KV k="تعداد" v={faNum(r.qty)} /><KV k="اولویت" v={r.priority} /><p className="mt-2 text-sm text-slate-600">{r.description}</p>
-          {r.mediaIds.length > 0 && <div className="mt-2 flex gap-2">{r.mediaIds.map((m) => /* eslint-disable-next-line @next/next/no-img-element */ <img key={m} src={`/api/media/${m}`} alt="" className="h-16 w-16 rounded-lg object-cover" />)}</div>}
+          {r.mediaIds.length > 0 && <div className="mt-2 flex gap-2">{r.mediaIds.map((m) => /* eslint-disable-next-line @next/next/no-img-element */ <img loading="lazy" decoding="async" key={m} src={`/api/media/${m}`} alt="" className="h-16 w-16 rounded-lg object-cover" />)}</div>}
           {match && <div className="mt-3 rounded-xl bg-violet-50 p-3 text-sm">تطابق داخلی: <Link href={`/admin/products/${match.id}`} className="font-bold text-violet-700">{match.nameFa}</Link> — موجودی {faNum(match.onHand - match.reserved)}</div>}
         </Card>
         <Card title="پیش‌فاکتور">

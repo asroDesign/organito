@@ -21,8 +21,8 @@ export function HeroEditor({ initial }: { initial: { heroMediaId: number; heroTy
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <div className="relative aspect-[16/7] overflow-hidden rounded-2xl bg-emerald-950">
-        {f.heroMediaId ? (f.heroType === "video" ? <video src={`/api/media/${f.heroMediaId}`} autoPlay muted loop playsInline className="h-full w-full object-cover" /> : /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/media/${f.heroMediaId}`} alt="" className="h-full w-full object-cover" />)
-          : /* eslint-disable-next-line @next/next/no-img-element */ <img src="/images/hero-organic.jpg" alt="" className="h-full w-full object-cover opacity-80" />}
+        {f.heroMediaId ? (f.heroType === "video" ? <video src={`/api/media/${f.heroMediaId}`} autoPlay muted loop playsInline className="h-full w-full object-cover" /> : /* eslint-disable-next-line @next/next/no-img-element */ <img loading="lazy" decoding="async" src={`/api/media/${f.heroMediaId}`} alt="" className="h-full w-full object-cover" />)
+          : /* eslint-disable-next-line @next/next/no-img-element */ <img loading="lazy" decoding="async" src="/images/hero-organic.jpg" alt="" className="h-full w-full object-cover opacity-80" />}
         <div className="absolute inset-0 bg-gradient-to-l from-emerald-950/90 to-transparent" />
         <div className="absolute inset-y-0 right-0 flex w-2/3 flex-col justify-center gap-2 p-5 text-white"><b className="text-lg leading-7">{f.heroTitle}</b><p className="line-clamp-2 text-xs text-emerald-50/80">{f.heroSubtitle}</p></div>
         <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-slate-700">{f.heroMediaId ? (f.heroType === "video" ? "ویدیو" : f.heroType === "gif" ? "GIF" : "تصویر") : "پیش‌فرض"}</span>

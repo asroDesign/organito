@@ -108,10 +108,9 @@ export function LinkBtn({ href, children, variant = "primary" }: { href: string;
 
 export function Img({ id, alt, className = "", sizes = "(max-width: 640px) 90vw, (max-width: 1024px) 50vw, 33vw", width = 960, height = 960 }: { id: number | null | undefined; alt: string; className?: string; sizes?: string; width?: number; height?: number }) {
   if (!id) return <div className={`grid place-items-center bg-gradient-to-br from-slate-100 to-slate-200 text-3xl ${className}`}>⚙️</div>;
-  const src = `/api/media/${id}`;
-  const srcSet = [320, 640, 960, 1280, 1600].map((width) => `${src}?w=${width} ${width}w`).join(", ");
+  const src = `/api/media/${id}?variant=card`;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={`${src}?w=960`} srcSet={srcSet} sizes={sizes} width={width} height={height} alt={alt} className={`object-cover ${className}`} loading="lazy" decoding="async" />;
+  return <img src={src} sizes={sizes} width={width} height={height} alt={alt} className={`object-cover ${className}`} loading="lazy" decoding="async" />;
 }
 
 export function KV({ k, v }: { k: string; v: ReactNode }) {

@@ -33,7 +33,7 @@ export default async function CustomerSupplyDetail({ params }: { params: Promise
         <Card title="مشخصات درخواست">
           <KV k="روش" v={r.method} /><KV k="کد محصول" v={<span dir="ltr">{r.partNumber || "—"}</span>} /><KV k="نام محصول" v={r.partName || "—"} />
           <KV k="محصول" v={`${r.carMake ?? ""} ${r.carModel ?? ""} ${r.carYear ?? ""}`} /><KV k="بارکد" v={<span dir="ltr">{r.vin ?? "—"}</span>} /><KV k="تعداد" v={faNum(r.qty)} />
-          {r.mediaIds.length > 0 && <div className="mt-2 flex gap-2">{r.mediaIds.map((m) => /* eslint-disable-next-line @next/next/no-img-element */ <img key={m} src={`/api/media/${m}`} alt="" className="h-16 w-16 rounded-lg object-cover" />)}</div>}
+          {r.mediaIds.length > 0 && <div className="mt-2 flex gap-2">{r.mediaIds.map((m) => /* eslint-disable-next-line @next/next/no-img-element */ <img loading="lazy" decoding="async" key={m} src={`/api/media/${m}`} alt="" className="h-16 w-16 rounded-lg object-cover" />)}</div>}
         </Card>
         <Card title="پیش‌فاکتور">
           {r.quotationExpiresAt && <div className={`mb-3 rounded-lg p-3 text-sm ${quotationExpired ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}>{quotationExpired ? "مهلت این پیش‌فاکتور به پایان رسیده و پرداخت آن غیرفعال است." : `اعتبار پیش‌فاکتور تا ${jdate(r.quotationExpiresAt,true)}`}</div>}

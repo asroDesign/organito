@@ -68,6 +68,32 @@ export async function createImageVariants(mediaId: number, input: Buffer, option
   }
 }
 
+/** Compact product-card and detail-gallery derivatives; the uploaded source remains untouched. */
+export async function createProductImageVariants(mediaId: number, input: Buffer): Promise<GeneratedMediaVariant[]> {
+  const source = sharp(input, { failOn: "error", limitInputPixels: 40_000_000 }).rotate();
+  const meta = await source.metadata();
+  if (!meta.width || !meta.height || !["jpeg", "png", "webp", "gif"].includes(meta.format ?? "")) throw new Error("فرمت تصویر برای ساخت نسخه‌های نمایشی پشتیبانی نمی‌شود.");
+  const output: GeneratedMediaVariant[] = [];
+  const specs = [
+    { variant: "card-webp", width: 480, height: 480, fit: "cover" as const, quality: 72 },
+    { variant: "gallery-webp", width: 1600, height: 1600, fit: "inside" as const, quality: 84 },
+  ];
+  try {
+    for (const spec of specs) {
+      const result = await sharp(input, { failOn: "error", limitInputPixels: 40_000_000 }).rotate()
+        .resize({ width: spec.width, height: spec.height, fit: spec.fit, position: "centre", withoutEnlargement: true })
+        .webp({ quality: spec.quality, effort: 4 }).toBuffer({ resolveWithObject: true });
+      const storagePath = newMediaPath(`${mediaId}-${randomUUID()}.webp`);
+      await writeMediaFile(storagePath, result.data);
+      output.push({ variant: spec.variant, storagePath, mime: "image/webp", size: result.data.length, width: result.info.width, height: result.info.height, cropRatio: "original", focalX: 50, focalY: 50, quality: spec.quality });
+    }
+    return output;
+  } catch (error) {
+    await Promise.all(output.map((variant) => removeMediaFile(variant.storagePath)));
+    throw error;
+  }
+}
+
 export function preferredImageFormats(accept: string | null): string[] {
   const header = (accept ?? "").toLowerCase();
   return [...(header.includes("image/avif") ? ["avif"] : []), ...(header.includes("image/webp") ? ["webp"] : [])];

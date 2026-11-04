@@ -67,7 +67,7 @@ export function ReviewForm({ productId, loggedIn, productName }: { productId: nu
             <div>
               <b className="mb-2 block text-xs text-slate-600">تصاویر شما (حداکثر ۵)</b>
               <div className="flex flex-wrap gap-2">
-                {imgs.map((id) => <div key={id} className="relative h-20 w-20 overflow-hidden rounded-xl">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/api/media/${id}`} alt="" className="h-full w-full object-cover" /><button onClick={() => setImgs(imgs.filter((x) => x !== id))} className="absolute left-1 top-1 rounded-full bg-white/90 p-0.5"><X className="h-3 w-3" /></button></div>)}
+                {imgs.map((id) => <div key={id} className="relative h-20 w-20 overflow-hidden rounded-xl">{/* eslint-disable-next-line @next/next/no-img-element */}<img loading="lazy" decoding="async" src={`/api/media/${id}`} alt="" className="h-full w-full object-cover" /><button onClick={() => setImgs(imgs.filter((x) => x !== id))} className="absolute left-1 top-1 rounded-full bg-white/90 p-0.5"><X className="h-3 w-3" /></button></div>)}
                 {imgs.length < 5 && <label className="grid h-20 w-20 cursor-pointer place-items-center rounded-xl border-2 border-dashed border-slate-300 text-slate-400 hover:border-emerald-400">{up ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-6 w-6" />}<input type="file" hidden multiple accept="image/jpeg,image/png,image/webp" onChange={(e) => upload(e.target.files)} /></label>}
               </div>
             </div>
@@ -107,7 +107,7 @@ export function ReviewImages({ ids }: { ids: number[] }) {
   return (
     <>
       <div className="flex flex-wrap gap-2">{ids.map((id) => <button key={id} onClick={() => setZ(id)} className="h-20 w-20 overflow-hidden rounded-xl ring-1 ring-slate-200">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/api/media/${id}`} alt="" loading="lazy" className="h-full w-full object-cover transition hover:scale-110" /></button>)}</div>
-      {z && <div className="fixed inset-0 z-[95] grid place-items-center bg-slate-950/90 p-4" onClick={() => setZ(null)}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/api/media/${z}`} alt="" className="max-h-[90vh] max-w-[95vw] rounded-2xl" /></div>}
+      {z && <div className="fixed inset-0 z-[95] grid place-items-center bg-slate-950/90 p-4" onClick={() => setZ(null)}>{/* eslint-disable-next-line @next/next/no-img-element */}<img loading="lazy" decoding="async" src={`/api/media/${z}`} alt="" className="max-h-[90vh] max-w-[95vw] rounded-2xl" /></div>}
     </>
   );
 }

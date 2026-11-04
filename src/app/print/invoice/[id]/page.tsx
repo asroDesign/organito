@@ -26,7 +26,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       <div className="no-print mb-4 flex justify-between px-2"><Link href={back} className="btn-ghost">بازگشت به سفارش</Link><PrintButton label="چاپ فاکتور" /></div>
       <div className="invoice-sheet bg-white leading-7 text-black shadow print:shadow-none" style={{ fontSize: `${s.invoiceFontSize}px`, border: invoiceBorder, padding: `${s.invoicePadding}mm` }}>
         <header className="flex items-start justify-between border-b-2 pb-3" style={{ borderColor: s.invoiceAccentColor }}>
-          <div className="flex items-center gap-2">{!!s.invoiceShowLogo && s.siteLogoMediaId > 0 && <img src={`/api/media/${s.siteLogoMediaId}`} alt="لوگو" className="h-14 w-14 object-contain" />}
+          <div className="flex items-center gap-2">{!!s.invoiceShowLogo && s.siteLogoMediaId > 0 && <img loading="lazy" decoding="async" src={`/api/media/${s.siteLogoMediaId}`} alt="لوگو" className="h-14 w-14 object-contain" />}
             <div>{!!s.invoiceShowSiteName && <div className="text-2xl font-black" style={{ color: s.invoiceAccentColor }}>{s.siteName}</div>}{!!s.invoiceShowTagline && <div className="text-xs">{s.siteTagline}</div>}</div></div>
           {!s.invoiceShowHeaderTemplate && <div className="text-center">
             <div className="text-xl font-black">{agency ? "فاکتور فروش نیابتی (حق‌العمل‌کاری)" : "صورتحساب فروش کالا"}</div>
