@@ -1,14 +1,17 @@
 import Link from "next/link";
-import { and, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lte, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, detailAccounts, journalEntries, journalLines } from "@/db/schema";
+import { accounts, detailAccounts, journalEntries, journalLines, payments } from "@/db/schema";
 import { requirePage } from "@/lib/auth";
 import { Card, PageHeader, StatusBadge, Table, Td, KV } from "@/components/ui";
 import { ActionButton } from "@/components/client";
-import { JournalForm2 } from "@/components/JournalForm2";
+import { JournalEditButton, JournalForm2 } from "@/components/JournalForm2";
 import { AccountManager, DetailManager } from "@/components/AccountManagers";
 import { ReportFilter } from "@/components/ReportFilter";
 import { GatewayAccounting } from "@/components/GatewayAccounting";
+import { listCashAccounts } from "@/lib/accounting";
+import { getSettings } from "@/lib/settings";
+import { getPaymentGatewayOptions } from "@/lib/payment-gateways";
 import { faNum, jdate, toman } from "@/lib/util";
 
 type SP = { tab?: string; account?: string; from?: string; to?: string; detail?: string };
@@ -42,6 +45,19 @@ export default async function Accounting({ searchParams }: { searchParams: Promi
   const net = (b: Bal) => (["asset", "expense"].includes(b.type) ? b.debit - b.credit : b.credit - b.debit);
   const sum = (t: string) => leaf.filter((b) => b.type === t).reduce((a, b) => a + net(b), 0);
   const details = await db.select().from(detailAccounts).orderBy(detailAccounts.code);
+  const paymentAccounts = await listCashAccounts(db);
+  const [settingsNow, paymentGatewayRows] = await Promise.all([
+    getSettings(),
+    db.selectDistinct({ gateway: payments.gateway }).from(payments).where(isNotNull(payments.gateway)),
+  ]);
+  const knownLabels: Record<string, string> = Object.fromEntries(getPaymentGatewayOptions(settingsNow).map((g) => [g.id, g.label]));
+  const gatewayOptions = new Map<string, string>();
+  for (const g of getPaymentGatewayOptions(settingsNow)) gatewayOptions.set(g.id, g.label);
+  for (const row of paymentGatewayRows) if (row.gateway) {
+    const id = row.gateway;
+    const base = id.replace(/-sandbox$/i, "");
+    gatewayOptions.set(id, knownLabels[base] ?? `${base} · قبلی`);
+  }
   const gatewayRows = await db.execute(sql`select d.id, d.name, coalesce(sum(l.debit - l.credit),0)::bigint amount
     from journal_lines l join accounts a on a.id = l.account_id join detail_accounts d on d.id = l.detail1_id
     where a.code = '1101' group by d.id, d.name order by d.name`);
@@ -59,15 +75,15 @@ export default async function Accounting({ searchParams }: { searchParams: Promi
         ))}
       </div>
       {needsRange && <ReportFilter tab={tab} from={sp.from} to={sp.to} extra={{ account: sp.account, detail: sp.detail }} />}
-      {tab === "journal" && <JournalList sp={sp} details={details} />}
+      {tab === "journal" && <JournalList sp={sp} details={details} accounts={leaf.map((a) => [a.code, `${a.code} - ${a.name}`])} />}
       {tab === "new" && <Card title="ثبت سند چندآرتیکلی"><JournalForm2 accounts={leaf.map((a) => [a.code, `${a.code} - ${a.name}`])} details={details.filter((d) => d.isActive).map((d) => ({ id: d.id, code: d.code, name: d.name, level: d.level, parentId: d.parentId }))} /></Card>}
-      {tab === "gateway" && <Card><GatewayAccounting gateways={gatewayBalances} expenseAccounts={leaf.filter((a) => a.type === "expense").map((a) => ({ code: a.code, name: a.name }))} /></Card>}
-      {tab === "accounts" && <Card><AccountManager rows={bals.map((b) => ({ id: b.id, code: b.code, name: b.name, type: b.type, level: b.level, parentId: b.parent_id, balance: b.debit - b.credit }))} /></Card>}
+      {tab === "gateway" && <Card><GatewayAccounting gateways={gatewayBalances} gatewayOptions={[...gatewayOptions].map(([id, name]) => ({ id, name }))} paymentAccounts={paymentAccounts} expenseAccounts={leaf.filter((a) => a.type === "expense").map((a) => ({ code: a.code, name: a.name }))} /></Card>}
+      {tab === "accounts" && <Card><AccountManager rows={bals.map((b) => ({ id: b.id, code: b.code, name: b.name, type: b.type, level: b.level, parentId: b.parent_id, balance: b.debit - b.credit, cashAccountType: paymentAccounts.find((a) => a.id === b.id)?.cashAccountType ?? null }))} /></Card>}
       {tab === "details" && <Card><DetailManager rows={details.map((d) => ({ id: d.id, code: d.code, name: d.name, level: d.level, parentId: d.parentId, isActive: d.isActive }))} /></Card>}
       {tab === "trial" && <Trial bals={bals} />}
       {tab === "ledger" && <Ledger sp={sp} accountsList={leaf} details={details} />}
       {tab === "detailrep" && <DetailReport sp={sp} details={details} />}
-      {tab === "book" && <JournalList sp={sp} details={details} compact />}
+      {tab === "book" && <JournalList sp={sp} details={details} accounts={leaf.map((a) => [a.code, `${a.code} - ${a.name}`])} compact />}
       {tab === "pl" && (
         <div className="grid gap-6 md:grid-cols-2">
           <Card title="درآمدها">{leaf.filter((b) => b.type === "revenue").map((b) => <KV key={b.id} k={b.name} v={toman(net(b))} />)}<div className="mt-2 border-t pt-2"><KV k="جمع درآمد" v={<b>{toman(sum("revenue"))}</b>} /></div></Card>
@@ -109,7 +125,7 @@ function Trial({ bals }: { bals: Bal[] }) {
   );
 }
 
-async function JournalList({ sp, details, compact }: { sp: SP; details: (typeof detailAccounts.$inferSelect)[]; compact?: boolean }) {
+async function JournalList({ sp, details, accounts: accountsList, compact }: { sp: SP; details: (typeof detailAccounts.$inferSelect)[]; accounts: [string, string][]; compact?: boolean }) {
   const c = range(sp);
   const entries = await db.select().from(journalEntries).where(c.length ? and(...c) : undefined).orderBy(compact ? journalEntries.entryDate : desc(journalEntries.number)).limit(compact ? 300 : 40);
   const lines = entries.length ? await db.select({ l: journalLines, code: accounts.code, name: accounts.name }).from(journalLines).innerJoin(accounts, eq(accounts.id, journalLines.accountId)).where(inArray(journalLines.entryId, entries.map((e) => e.id))) : [];
@@ -130,7 +146,7 @@ async function JournalList({ sp, details, compact }: { sp: SP; details: (typeof 
         const ls = lines.filter((x) => x.l.entryId === e.id);
         return (
           <Card key={e.id} title={<span className="flex flex-wrap items-center gap-2">سند {faNum(e.number)} — {e.description} <StatusBadge status={e.status} map={{ posted: "قطعی", reversed: "برگشت‌خورده" }} />{e.refType && e.refType !== "manual" && <span className="rounded bg-violet-50 px-2 text-[11px] text-violet-700">خودکار: {e.refType}</span>}</span>}
-            action={<div className="flex items-center gap-2 text-xs text-slate-500"><a href={`/print/journal/${e.id}`} target="_blank" rel="noreferrer" className="btn-sm">چاپ روکش</a>تاریخ سند: {jdate(e.entryDate)} {e.status === "posted" && !e.reversalOf && <ActionButton url={`/api/admin/journal/${e.id}/reverse`} confirm="برگشت سند؟" className="btn-sm">برگشت</ActionButton>}</div>}>
+            action={<div className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><a href={`/print/journal/${e.id}`} target="_blank" rel="noreferrer" className="btn-sm">چاپ روکش</a>{e.status === "posted" && !e.reversalOf && ["manual", "bank_expense", "gateway_settlement"].includes(e.refType ?? "") && <JournalEditButton id={e.id} description={e.description} date={e.entryDate.toISOString()} lines={ls.map(({ l, code }) => ({ code, debit: l.debit, credit: l.credit, description: l.description ?? "", detail1Id: l.detail1Id, detail2Id: l.detail2Id, detail3Id: l.detail3Id }))} accounts={accountsList} details={details.filter((d) => d.isActive).map((d) => ({ id: d.id, code: d.code, name: d.name, level: d.level, parentId: d.parentId }))} />}تاریخ سند: {jdate(e.entryDate)} {e.status === "posted" && !e.reversalOf && <ActionButton url={`/api/admin/journal/${e.id}/reverse`} confirm="برگشت سند؟" className="btn-sm">برگشت</ActionButton>}</div>}>
             <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-sm"><thead className="text-xs text-slate-400"><tr><th className="text-right">حساب معین</th><th className="text-right">تفصیلی ۱/۲/۳</th><th className="text-left">بدهکار</th><th className="text-left">بستانکار</th></tr></thead>
               <tbody>{ls.map(({ l, code, name }) => <tr key={l.id}><td className="py-1">{code} {name}</td><td className="text-xs text-slate-500">{[dn(l.detail1Id), dn(l.detail2Id), dn(l.detail3Id)].filter(Boolean).join(" / ") || l.detail1 || ""}</td><td className="text-left">{l.debit ? faNum(l.debit) : ""}</td><td className="text-left">{l.credit ? faNum(l.credit) : ""}</td></tr>)}
                 <tr className="border-t font-bold"><td colSpan={2}>جمع</td><td className="text-left">{faNum(ls.reduce((a, x) => a + x.l.debit, 0))}</td><td className="text-left">{faNum(ls.reduce((a, x) => a + x.l.credit, 0))}</td></tr></tbody></table></div>

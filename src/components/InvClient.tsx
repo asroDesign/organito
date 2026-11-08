@@ -4,7 +4,8 @@ import type { InventoryChoice } from "./InventoryProductPicker";
 import { InventoryReceiptForm } from "./InventoryReceiptForm";
 
 type InventoryParty = { id: number; name: string };
-export function InvClient({ product, parties, onChangeProduct }: { product: InventoryChoice; parties: InventoryParty[]; onChangeProduct: () => void }) {
+type PaymentAccount = { id: number; code: string; name: string; cashAccountType: string | null };
+export function InvClient({ product, parties, paymentAccounts, onChangeProduct }: { product: InventoryChoice; parties: InventoryParty[]; paymentAccounts: PaymentAccount[]; onChangeProduct: () => void }) {
   const { productId, variantId, name, sku, unit, variant, onHand, reserved, deleted } = product;
   const label = `${name}${variant ? ` · ${variant}` : ""}`;
   return <div className="overflow-hidden rounded-xl border border-slate-200">
@@ -26,7 +27,7 @@ export function InvClient({ product, parties, onChangeProduct }: { product: Inve
         </div>
       </div>
       <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">موجودی کل: <b>{onHand.toLocaleString("fa-IR")} {unit}</b> · رزرو: <b>{reserved.toLocaleString("fa-IR")} {unit}</b>{product.consignmentOwners.length > 0 && <div className="mt-2 border-t pt-2 text-amber-900">امانی: {product.consignmentOwners.map((owner) => `${owner.name} (${owner.quantity.toLocaleString("fa-IR")} ${unit})`).join("، ")}</div>}</div>
-      <InventoryReceiptForm productId={productId} variantId={variantId} unit={unit} parties={parties} archived={!!deleted} />
+      <InventoryReceiptForm productId={productId} variantId={variantId} unit={unit} parties={parties} paymentAccounts={paymentAccounts} archived={!!deleted} />
     </div>
   </div>;
 }

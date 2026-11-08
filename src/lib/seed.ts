@@ -44,7 +44,7 @@ async function seed() {
   await db.insert(settings).values(Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({ key, value })));
   const codeToId = new Map<string, number>();
   for (const a of CHART) {
-    const [row] = await db.insert(accounts).values({ code: a.code, name: a.name, level: a.level, type: a.type, parentId: a.parent ? codeToId.get(a.parent) : null }).returning();
+    const [row] = await db.insert(accounts).values({ code: a.code, name: a.name, level: a.level, type: a.type, parentId: a.parent ? codeToId.get(a.parent) : null, cashAccountType: a.cashAccountType ?? null }).returning();
     codeToId.set(a.code, row.id);
   }
   await db.insert(smsTemplates).values(Object.entries(SMS_EVENTS).map(([event, v], i) => ({ event, title: v.title, body: v.body, variables: v.vars, patternId: String(100100 + i) })));
@@ -79,7 +79,7 @@ async function seed() {
   }
   const [s1, s2, s3] = sellerRows;
 
-  await postJournal(db, "سرمایه اولیه", [{ code: "1101", debit: 800_000_000 }, { code: "3101", credit: 800_000_000 }], undefined, admin.id);
+  await postJournal(db, "سرمایه اولیه", [{ code: "1103", debit: 800_000_000 }, { code: "3101", credit: 800_000_000 }], undefined, admin.id);
 
   const cats = ["عسل و فرآورده‌های زنبور", "ادویه و دمنوش", "خشکبار و مغزها", "روغن‌های طبیعی", "میوه و سبزی تازه", "لبنیات و تخم‌مرغ محلی"];
   const catRows = await db.insert(categories).values(cats.map((name, i) => ({ name, slug: `cat-${i + 1}` }))).returning();
@@ -224,10 +224,11 @@ export async function ensureExtras() {
       let [row] = await db.select().from(accounts).where(eq(accounts.code, a.code));
       const [parent] = a.parent ? await db.select().from(accounts).where(eq(accounts.code, a.parent)) : [];
       if (!row) {
-        [row] = await db.insert(accounts).values({ code: a.code, name: a.name, level: a.level, type: a.type, parentId: parent?.id ?? null }).onConflictDoNothing({ target: accounts.code }).returning();
+        [row] = await db.insert(accounts).values({ code: a.code, name: a.name, level: a.level, type: a.type, parentId: parent?.id ?? null, cashAccountType: a.cashAccountType ?? null }).onConflictDoNothing({ target: accounts.code }).returning();
       } else if (a.code === "1101" && row.name !== a.name) {
         await db.update(accounts).set({ name: a.name }).where(eq(accounts.id, row.id));
       }
+      if (row && a.cashAccountType && row.cashAccountType !== a.cashAccountType) await db.update(accounts).set({ cashAccountType: a.cashAccountType }).where(eq(accounts.id, row.id));
     }
     const deps = await db.select().from(ticketDepartments);
     if (!deps.length) {

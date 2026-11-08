@@ -669,6 +669,8 @@ export const inventoryReceipts = pgTable("inventory_receipts", {
   total: money("total").notNull().default(0),
   invoiceNumber: text("invoice_number"),
   paymentLocation: text("payment_location"),
+  paymentAccountId: integer("payment_account_id"),
+  discount: money("discount").notNull().default(0),
   paymentTrackingNumber: text("payment_tracking_number"),
   paidAmount: money("paid_amount").notNull().default(0),
   note: text("note"),
@@ -712,6 +714,7 @@ export const inventorySupplierPayments = pgTable("inventory_supplier_payments", 
   partyId: integer("party_id").notNull(),
   amount: money("amount").notNull(),
   paymentLocation: text("payment_location").notNull(),
+  paymentAccountId: integer("payment_account_id"),
   trackingNumber: text("tracking_number"),
   note: text("note"),
   journalEntryId: integer("journal_entry_id"),
@@ -792,6 +795,7 @@ export const orderCostEntries = pgTable("order_cost_entries", {
   invoiceNumber: text("invoice_number"),
   settlement: text("settlement").notNull().default("payable"), // paid | payable
   paymentLocation: text("payment_location"),
+  paymentAccountId: integer("payment_account_id"),
   estimatedAmount: money("estimated_amount").notNull().default(0),
   journalEntryId: integer("journal_entry_id"),
   userId: integer("user_id"),
@@ -823,6 +827,7 @@ export const orderConsumptions = pgTable("order_consumptions", {
   source: text("source").notNull().default("inventory"),
   settlement: text("settlement"),
   paymentLocation: text("payment_location"),
+  paymentAccountId: integer("payment_account_id"),
   supplierName: text("supplier_name"),
   invoiceNumber: text("invoice_number"),
   createdAt: created(),
@@ -965,6 +970,7 @@ export const accounts = pgTable("accounts", {
   level: text("level").notNull(),
   type: text("type").notNull(),
   parentId: integer("parent_id"),
+  cashAccountType: text("cash_account_type"),
 });
 
 export const journalEntries = pgTable("journal_entries", {
@@ -1510,7 +1516,7 @@ export const returnRequests = pgTable("return_requests", {
 
 export type InventoryDocumentItem = {
   productId: number; variantId: number | null; title: string; sku: string; unit: string;
-  quantity: number; unitCost: number; freight: number; customs: number; total: number;
+  quantity: number; unitCost: number; freight: number; customs: number; discount?: number; total: number;
   receivedQuantity?: number; acceptedQuantity?: number; discrepancyNote?: string;
   consignments?: { receiptId: number; partyId: number; quantity: number; unitCost: number }[];
 };
@@ -1526,7 +1532,7 @@ export const inventoryDocuments = pgTable("inventory_documents", {
   items: jsonb("items").$type<InventoryDocumentItem[]>().notNull().default([]),
   subtotal: money("subtotal").notNull().default(0), freight: money("freight").notNull().default(0),
   customs: money("customs").notNull().default(0), total: money("total").notNull().default(0),
-  paidAmount: money("paid_amount").notNull().default(0), paymentLocation: text("payment_location"),
+  discount: money("discount").notNull().default(0), paidAmount: money("paid_amount").notNull().default(0), paymentLocation: text("payment_location"), paymentAccountId: integer("payment_account_id"),
   paymentTrackingNumber: text("payment_tracking_number"), note: text("note"),
   journalEntryId: integer("journal_entry_id"), paymentJournalEntryId: integer("payment_journal_entry_id"),
   receivedJournalEntryId: integer("received_journal_entry_id"), createdBy: integer("created_by"),

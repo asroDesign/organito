@@ -5,16 +5,18 @@ import { Plus, Trash2, Loader2 } from "lucide-react";
 import { api, toast } from "./client";
 import { JalaliDatePicker } from "./JalaliDatePicker";
 import { todayIso } from "@/lib/jalali";
+import { Modal } from "./Modal";
 
 type D = { id: number; code: string; name: string; level: number; parentId: number | null };
 type L = { code: string; debit: number; credit: number; description: string; detail1Id: number | null; detail2Id: number | null; detail3Id: number | null };
+type InitialLine = L;
 
-export function JournalForm2({ accounts, details }: { accounts: [string, string][]; details: D[] }) {
+export function JournalForm2({ accounts, details, editId, initial, initialDate, initialDescription, onSaved }: { accounts: [string, string][]; details: D[]; editId?: number; initial?: InitialLine[]; initialDate?: string; initialDescription?: string; onSaved?: () => void }) {
   const router = useRouter();
   const blank = (): L => ({ code: accounts[0]?.[0] ?? "", debit: 0, credit: 0, description: "", detail1Id: null, detail2Id: null, detail3Id: null });
-  const [date, setDate] = useState(todayIso());
-  const [desc, setDesc] = useState("");
-  const [lines, setLines] = useState<L[]>([blank(), blank()]);
+  const [date, setDate] = useState(initialDate ?? todayIso());
+  const [desc, setDesc] = useState(initialDescription ?? "");
+  const [lines, setLines] = useState<L[]>(initial?.length ? initial.map((line) => ({ ...line })) : [blank(), blank()]);
   const [busy, setBusy] = useState(false);
   const d = lines.reduce((a, l) => a + (l.debit || 0), 0), c = lines.reduce((a, l) => a + (l.credit || 0), 0);
   const upd = (i: number, p: Partial<L>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
@@ -50,10 +52,18 @@ export function JournalForm2({ accounts, details }: { accounts: [string, string]
         <span className={`text-sm ${d === c && d > 0 ? "text-emerald-600" : "text-rose-600"}`}>بدهکار {d.toLocaleString("fa-IR")} · بستانکار {c.toLocaleString("fa-IR")} {d === c && d > 0 ? "✓ متوازن" : `✗ اختلاف ${Math.abs(d - c).toLocaleString("fa-IR")}`}</span>
         <button disabled={busy || d !== c || d === 0} className="btn-primary" onClick={async () => {
           setBusy(true);
-          try { await api("/api/admin/journal2", "POST", { date, description: desc, lines }); toast("سند ثبت شد"); router.push("?tab=journal"); router.refresh(); }
+          try { await api(editId ? `/api/admin/journal/${editId}` : "/api/admin/journal2", editId ? "PUT" : "POST", { date, description: desc, lines }); toast(editId ? "سند ویرایش شد" : "سند ثبت شد"); if (onSaved) onSaved(); else router.push("?tab=journal"); router.refresh(); }
           catch (e) { toast((e as Error).message, false); } finally { setBusy(false); }
-        }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}ثبت سند</button>
+        }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{editId ? "ذخیره ویرایش" : "ثبت سند"}</button>
       </div>
     </div>
   );
+}
+
+export function JournalEditButton({ id, description, date, lines, accounts, details }: { id: number; description: string; date: string; lines: InitialLine[]; accounts: [string, string][]; details: D[] }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button className="btn-sm" onClick={() => setOpen(true)}>ویرایش سند</button>
+    {open && <Modal wide title={`ویرایش سند ${id}`} onClose={() => setOpen(false)}><JournalForm2 editId={id} initial={lines} initialDate={date.slice(0, 10)} initialDescription={description} accounts={accounts} details={details} onSaved={() => setOpen(false)} /></Modal>}
+  </>;
 }

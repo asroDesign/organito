@@ -1,14 +1,14 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { accounts, detailAccounts, journalEntries, journalLines } from "@/db/schema";
 import { HttpError } from "./util";
 import type { DB } from "./types";
 
-export const CHART: { code: string; name: string; level: string; type: string; parent?: string }[] = [
+export const CHART: { code: string; name: string; level: string; type: string; parent?: string; cashAccountType?: string }[] = [
   { code: "1", name: "دارایی‌ها", level: "group", type: "asset" },
   { code: "11", name: "دارایی‌های جاری", level: "general", type: "asset", parent: "1" },
   { code: "1101", name: "وجوه در راه نزد درگاه پرداخت", level: "subsidiary", type: "asset", parent: "11" },
-  { code: "1103", name: "وجوه نقد نزد بانک", level: "subsidiary", type: "asset", parent: "11" },
+  { code: "1103", name: "وجوه نقد نزد بانک", level: "subsidiary", type: "asset", parent: "11", cashAccountType: "bank" },
   { code: "1102", name: "حساب‌های دریافتنی", level: "subsidiary", type: "asset", parent: "11" },
   { code: "1201", name: "موجودی کالا", level: "subsidiary", type: "asset", parent: "11" },
   { code: "2", name: "بدهی‌ها", level: "group", type: "liability" },
@@ -38,6 +38,18 @@ export const CHART: { code: string; name: string; level: string; type: string; p
 ];
 
 export type Line = { code: string; debit?: number; credit?: number; detail1?: string; description?: string; detail1Id?: number | null; detail2Id?: number | null; detail3Id?: number | null };
+
+export async function listCashAccounts(tx: DB) {
+  return tx.select({ id: accounts.id, code: accounts.code, name: accounts.name, cashAccountType: accounts.cashAccountType })
+    .from(accounts).where(and(eq(accounts.level, "subsidiary"), eq(accounts.type, "asset"), isNotNull(accounts.cashAccountType)))
+    .orderBy(accounts.code);
+}
+
+export async function requireCashAccount(tx: DB, id: number) {
+  const [account] = await tx.select().from(accounts).where(and(eq(accounts.id, id), eq(accounts.level, "subsidiary"), eq(accounts.type, "asset"), isNotNull(accounts.cashAccountType)));
+  if (!account) throw new HttpError(400, "حساب پرداخت انتخاب‌شده در کدینگ بانک / صندوق فعال نیست");
+  return account;
+}
 
 export async function ensurePaymentDetail(tx: DB, kind: "BANK" | "GATEWAY", name: string) {
   const label = name.trim().slice(0, 120);

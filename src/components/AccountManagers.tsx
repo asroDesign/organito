@@ -6,11 +6,12 @@ import { api, toast } from "./client";
 
 const TYPES: Record<string, string> = { asset: "دارایی", liability: "بدهی", equity: "حقوق صاحبان سهام", revenue: "درآمد", expense: "هزینه" };
 const LEVELS: Record<string, string> = { group: "گروه", general: "کل", subsidiary: "معین" };
+const CASH_TYPES: Record<string, string> = { bank: "بانک", cash: "صندوق نقدی", petty_cash: "تنخواه" };
 
-type A = { id: number; code: string; name: string; type: string; level: string; parentId: number | null; balance: number };
+type A = { id: number; code: string; name: string; type: string; level: string; parentId: number | null; balance: number; cashAccountType: string | null };
 export function AccountManager({ rows }: { rows: A[] }) {
   const router = useRouter();
-  const [f, setF] = useState({ level: "subsidiary", parentId: "", code: "", name: "", type: "asset" });
+  const [f, setF] = useState({ level: "subsidiary", parentId: "", code: "", name: "", type: "asset", cashAccountType: "" });
   const [busy, setBusy] = useState(false);
   const parents = rows.filter((r) => (f.level === "general" ? r.level === "group" : f.level === "subsidiary" ? r.level !== "subsidiary" : false));
   const depth = (r: A): number => (r.parentId ? 1 + depth(rows.find((x) => x.id === r.parentId) ?? { ...r, parentId: null }) : 0);
@@ -20,14 +21,15 @@ export function AccountManager({ rows }: { rows: A[] }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-sm">
-          <thead className="text-xs text-slate-500"><tr><th className="p-2 text-right">کد</th><th className="p-2 text-right">نام حساب</th><th className="p-2 text-right">سطح</th><th className="p-2 text-right">ماهیت</th><th className="p-2 text-right">مانده</th><th /></tr></thead>
+        <table className="w-full min-w-[700px] text-sm">
+          <thead className="text-xs text-slate-500"><tr><th className="p-2 text-right">کد</th><th className="p-2 text-right">نام حساب</th><th className="p-2 text-right">سطح</th><th className="p-2 text-right">ماهیت</th><th className="p-2 text-right">بانک / صندوق</th><th className="p-2 text-right">مانده</th><th /></tr></thead>
           <tbody className="divide-y">
             {rows.map((r) => (
               <tr key={r.id} className={r.level === "group" ? "bg-slate-50 font-bold" : r.level === "general" ? "font-medium" : ""}>
                 <td className="p-2" dir="ltr">{r.code}</td>
                 <td className="p-2" style={{ paddingRight: 8 + depth(r) * 18 }}>{r.name}</td>
                 <td className="p-2 text-xs">{LEVELS[r.level]}</td><td className="p-2 text-xs">{TYPES[r.type]}</td>
+                <td className="p-2">{r.level === "subsidiary" && r.type === "asset" ? <select aria-label={`نوع نقدی حساب ${r.name}`} className="input min-w-32 py-1 text-xs" value={r.cashAccountType ?? ""} onChange={(e) => act(`/api/admin/accounts/${r.id}`, { cashAccountType: e.target.value || null }, "نوع حساب ذخیره شد")}><option value="">حساب عادی</option>{Object.entries(CASH_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select> : null}</td>
                 <td className="p-2 text-xs">{r.balance.toLocaleString("fa-IR")}</td>
                 <td className="p-2"><div className="flex gap-1">
                   <button className="btn-sm" onClick={() => { const n = window.prompt("نام جدید حساب:", r.name); if (n) act(`/api/admin/accounts/${r.id}`, { name: n }, "ذخیره شد"); }}>تغییر نام</button>
@@ -40,13 +42,14 @@ export function AccountManager({ rows }: { rows: A[] }) {
       </div>
       <div className="h-fit space-y-3 rounded-2xl bg-slate-50 p-4 text-sm">
         <b>تعریف حساب جدید</b>
-        <select value={f.level} onChange={(e) => setF({ ...f, level: e.target.value, parentId: "" })} className="input"><option value="group">گروه حساب</option><option value="general">حساب کل</option><option value="subsidiary">حساب معین</option></select>
+        <select value={f.level} onChange={(e) => setF({ ...f, level: e.target.value, parentId: "", cashAccountType: "" })} className="input"><option value="group">گروه حساب</option><option value="general">حساب کل</option><option value="subsidiary">حساب معین</option></select>
         {f.level === "group" ? <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} className="input">{Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-          : <select value={f.parentId} onChange={(e) => { const p = rows.find((r) => r.id === Number(e.target.value)); setF({ ...f, parentId: e.target.value, code: p ? p.code : f.code }); }} className="input"><option value="">— حساب والد —</option>{parents.map((p) => <option key={p.id} value={p.id}>{p.code} - {p.name}</option>)}</select>}
+          : <select value={f.parentId} onChange={(e) => { const p = rows.find((r) => r.id === Number(e.target.value)); setF({ ...f, parentId: e.target.value, code: p ? p.code : f.code, cashAccountType: "" }); }} className="input"><option value="">— حساب والد —</option>{parents.map((p) => <option key={p.id} value={p.id}>{p.code} - {p.name}</option>)}</select>}
+        {f.level === "subsidiary" && rows.find((r) => r.id === Number(f.parentId))?.type === "asset" && <select value={f.cashAccountType} onChange={(e) => setF({ ...f, cashAccountType: e.target.value })} className="input"><option value="">حساب عادی دارایی</option>{Object.entries(CASH_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
         <input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.replace(/\D/g, "") })} placeholder="کد حساب" dir="ltr" className="input" />
         <input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="نام حساب" className="input" />
         <button disabled={busy} className="btn-primary w-full" onClick={async () => { setBusy(true); await act("/api/admin/accounts", f, "حساب ایجاد شد"); setBusy(false); setF({ ...f, code: "", name: "" }); }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}ایجاد حساب</button>
-        <p className="text-xs text-slate-400">ثبت اسناد فقط روی حساب‌های معین انجام می‌شود. کد فرزند باید با کد والد شروع شود.</p>
+        <p className="text-xs text-slate-400">برای پرداخت و دریافت، حساب معین را با نوع بانک، صندوق یا تنخواه علامت بزنید. کد فرزند باید با کد والد شروع شود.</p>
       </div>
     </div>
   );

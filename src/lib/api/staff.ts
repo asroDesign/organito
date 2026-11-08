@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { accounts, inventoryParties, inventorySupplierPayments, inventoryProductConsumables, orderConsumptions, inventoryConsignmentLots, journalLines, orderItems, orderCostEntries, orders, payments, centralPosSales, centralPosItems, sellerPosSales, sellers, settings, smsTemplates, tickets, users, sellerShipments, sellerPosItems, ticketMessages, ticketDepartments, notifications, inventoryWarehouses, inventoryWarehouseStock, productVariants, products, sellerOffers, stockMovements } from "@/db/schema";
 import { requireApi, rateLimit, hashPassword } from "../auth";
 import { audit } from "../audit";
-import { postJournal, reverseJournal } from "../accounting";
+import { listCashAccounts, postJournal, requireCashAccount, reverseJournal } from "../accounting";
 import { HttpError, int, str, genNumber } from "../util";
 import { PERMISSIONS, ROLES } from "../rbac";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -86,7 +86,8 @@ export const staffRoutes: Route[] = [
         ...variantOptions.map((row) => ({ productId: row.productId, variantId: row.variantId, label: `${row.productName} · ${row.title}`, unit: row.unit, available: Math.max(0, row.onHand - row.reserved - (consignedByKey.get(`${row.productId}:${row.variantId}`) ?? 0)), unitCost: Number(row.unitCost) })),
         ...productOptions.map((row) => ({ productId: row.productId, variantId: null, label: row.productName, unit: row.unit, available: Math.max(0, row.onHand - row.reserved - (consignedByKey.get(`${row.productId}:0`) ?? 0)), unitCost: Number(row.unitCost) })),
       ].sort((a, b) => a.label.localeCompare(b.label, "fa"));
-      return { kind, order, customer: customer ?? null, items, payments: paymentRows, consumableOptions, consumptions: consumptionsRaw.map(({ row, productName, variantTitle, unit }) => ({ ...row, productName, variantTitle, unit })), costs: costs.map((cost) => ({ ...cost, itemTitle: items.find((item) => item.id === cost.orderItemId)?.title ?? null })) };
+      const paymentAccounts = await listCashAccounts(db);
+      return { kind, order, customer: customer ?? null, items, payments: paymentRows, paymentAccounts, consumableOptions, consumptions: consumptionsRaw.map(({ row, productName, variantTitle, unit }) => ({ ...row, productName, variantTitle, unit })), costs: costs.map((cost) => ({ ...cost, itemTitle: items.find((item) => item.id === cost.orderItemId)?.title ?? null })) };
     }
     if (kind === "central") {
       const [sale] = await db.select().from(centralPosSales).where(eq(centralPosSales.id, id));
@@ -110,13 +111,15 @@ export const staffRoutes: Route[] = [
     const kind = str(b.kind, 20), settlement = str(b.settlement, 20);
     if (!(["purchase", "packaging", "shipping"].includes(kind)) || !(["paid", "payable"].includes(settlement))) throw new HttpError(400, "نوع هزینه یا وضعیت پرداخت معتبر نیست");
     const amount = int(b.amount, 1, 10_000_000_000);
-    const supplierName = str(b.supplierName, 120), invoiceNumber = str(b.invoiceNumber, 80), note = str(b.note, 500), paymentLocation = str(b.paymentLocation, 120);
-    if (settlement === "paid" && !paymentLocation) throw new HttpError(400, "بانک یا صندوق پرداخت را وارد کنید");
+    const supplierName = str(b.supplierName, 120), invoiceNumber = str(b.invoiceNumber, 80), note = str(b.note, 500);
+    const paymentAccountId = settlement === "paid" ? int(b.paymentAccountId, 1) : null;
     const result = await db.transaction(async (tx) => {
       const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
       if (!order) throw new HttpError(404, "سفارش پیدا نشد");
       if (order.paymentStatus !== "paid" || ["cancelled", "returned"].includes(order.status)) throw new HttpError(409, "هزینه فقط برای سفارش پرداخت‌شده و فعال قابل ثبت است");
-      const creditCode = settlement === "paid" ? "1101" : "2104";
+      const paymentAccount = paymentAccountId ? await requireCashAccount(tx, paymentAccountId) : null;
+      const paymentLocation = paymentAccount?.name ?? "";
+      const creditCode = settlement === "paid" ? paymentAccount!.code : "2104";
       let itemId: number | null = null, quantity = 1, unitCost: number | null = null, estimatedAmount = 0, journalEntryId: number | null = null;
       if (kind === "purchase") {
         itemId = int(b.orderItemId, 1);
@@ -176,7 +179,7 @@ export const staffRoutes: Route[] = [
         const entry = await postJournal(tx, `${kind === "packaging" ? "هزینه بسته‌بندی" : "هزینه ارسال سایت"} سفارش ${order.number}${settlement === "paid" ? ` · پرداخت از ${paymentLocation}` : ""}${note ? ` · ${note}` : ""}`, [{ code: accountCode, debit: amount }, { code: creditCode, credit: amount, description: settlement === "paid" ? `پرداخت از ${paymentLocation}` : "ثبت حساب پرداختنی" }], { type: "order_fulfillment_cost", id }, user.id);
         journalEntryId = entry?.id ?? null;
       }
-      const [entry] = await tx.insert(orderCostEntries).values({ orderId: id, orderItemId: itemId, kind, quantity, amount: kind === "purchase" ? quantity * (unitCost ?? 0) : amount, unitCost, supplierName: supplierName || null, invoiceNumber: invoiceNumber || null, settlement, paymentLocation: settlement === "paid" ? paymentLocation : null, estimatedAmount, journalEntryId, userId: user.id }).returning();
+      const [entry] = await tx.insert(orderCostEntries).values({ orderId: id, orderItemId: itemId, kind, quantity, amount: kind === "purchase" ? quantity * (unitCost ?? 0) : amount, unitCost, supplierName: supplierName || null, invoiceNumber: invoiceNumber || null, settlement, paymentLocation: settlement === "paid" ? paymentLocation : null, paymentAccountId, estimatedAmount, journalEntryId, userId: user.id }).returning();
       await audit(tx, { userId: user.id, ...meta }, "order.cost.create", "order", id, null, entry);
       return entry;
     });
@@ -185,7 +188,7 @@ export const staffRoutes: Route[] = [
   { method: "PUT", pattern: "admin/orders/:id/consumptions", handler: async (req, p, meta) => {
     const user = await requireApi("ORDERS_MANAGE"), id = idParam(p.id), b = await body(req);
     if (!Array.isArray(b.components) || b.components.length > 200) throw new HttpError(400, "فهرست مواد مصرفی نامعتبر است");
-    const input = b.components.map((row) => ({ id: row.id ? int(row.id, 1) : null, orderItemId: int(row.orderItemId, 1), productId: int(row.productId, 1), variantId: row.variantId ? int(row.variantId, 1) : null, quantity: int(row.quantity, 0, 1_000_000), source: row.source === "purchase" ? "purchase" : "inventory", unitCost: int(row.unitCost ?? 0, 0, 10_000_000_000), settlement: String(row.settlement ?? "payable"), paymentLocation: str(row.paymentLocation, 120), supplierName: str(row.supplierName, 120), invoiceNumber: str(row.invoiceNumber, 80) }));
+    const input = b.components.map((row) => ({ id: row.id ? int(row.id, 1) : null, orderItemId: int(row.orderItemId, 1), productId: int(row.productId, 1), variantId: row.variantId ? int(row.variantId, 1) : null, quantity: int(row.quantity, 0, 1_000_000), source: row.source === "purchase" ? "purchase" : "inventory", unitCost: int(row.unitCost ?? 0, 0, 10_000_000_000), settlement: String(row.settlement ?? "payable"), paymentAccountId: row.paymentAccountId ? int(row.paymentAccountId, 1) : null, supplierName: str(row.supplierName, 120), invoiceNumber: str(row.invoiceNumber, 80) }));
     if (new Set(input.filter((row) => row.id).map((row) => row.id)).size !== input.filter((row) => row.id).length) throw new HttpError(400, "یک قلم مصرفی دوبار ارسال شده است");
     const result = await db.transaction(async (tx) => {
       const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
@@ -254,17 +257,19 @@ export const staffRoutes: Route[] = [
         } else if (row.quantity > 0) {
           const duplicate = currentRows.some((old) => old.orderItemId === row.orderItemId && old.productId === row.productId && old.variantId === row.variantId && old.source === row.source && !input.some((candidate) => candidate.id === old.id && candidate.quantity === 0));
           if (duplicate) throw new HttpError(409, "این قلم مصرفی قبلاً برای سفارش ثبت شده است؛ مقدار همان ردیف را ویرایش کنید");
-          let unitCost = row.unitCost;
+          let unitCost = row.unitCost, paymentLocationName = "";
           if (row.source === "inventory") unitCost = await moveStock(row.productId, row.variantId, row.quantity, "out", row.orderItemId);
           else {
             if (!unitCost || !["paid", "payable"].includes(row.settlement)) throw new HttpError(400, "قیمت خرید و وضعیت پرداخت را وارد کنید");
-            if (row.settlement === "paid" && !row.paymentLocation) throw new HttpError(400, "بانک یا صندوق پرداخت را وارد کنید");
+            const paymentAccount = row.settlement === "paid" && row.paymentAccountId ? await requireCashAccount(tx, row.paymentAccountId) : null;
+            if (row.settlement === "paid" && !paymentAccount) throw new HttpError(400, "حساب بانک / صندوق پرداخت را انتخاب کنید");
             const total = row.quantity * unitCost;
             if (!Number.isSafeInteger(total) || total > 10_000_000_000) throw new HttpError(400, "جمع خرید مواد از حد مجاز بیشتر است");
-            const creditCode = row.settlement === "paid" ? "1101" : "2104";
-            await postJournal(tx, `خرید مستقیم مواد سفارش ${order.number}${row.supplierName ? ` · ${row.supplierName}` : ""}${row.invoiceNumber ? ` · فاکتور ${row.invoiceNumber}` : ""}${row.paymentLocation ? ` · پرداخت از ${row.paymentLocation}` : ""}`, [{ code: "5101", debit: total }, { code: creditCode, credit: total, description: row.settlement === "paid" ? `پرداخت از ${row.paymentLocation}` : "ثبت حساب پرداختنی" }], { type: "order_component_purchase", id }, user.id);
+            const creditCode = paymentAccount?.code ?? "2104";
+            await postJournal(tx, `خرید مستقیم مواد سفارش ${order.number}${row.supplierName ? ` · ${row.supplierName}` : ""}${row.invoiceNumber ? ` · فاکتور ${row.invoiceNumber}` : ""}${paymentAccount ? ` · پرداخت از ${paymentAccount.name}` : ""}`, [{ code: "5101", debit: total }, { code: creditCode, credit: total, description: paymentAccount ? `پرداخت از ${paymentAccount.name}` : "ثبت حساب پرداختنی" }], { type: "order_component_purchase", id }, user.id);
+            paymentLocationName = paymentAccount?.name ?? "";
           }
-          const [inserted] = await tx.insert(orderConsumptions).values({ orderId: id, orderItemId: row.orderItemId, productId: row.productId, variantId: row.variantId, requiredQty: row.quantity, consumedQty: row.quantity, unitCost, source: row.source, settlement: row.source === "purchase" ? row.settlement : null, paymentLocation: row.source === "purchase" && row.settlement === "paid" ? row.paymentLocation : null, supplierName: row.source === "purchase" ? row.supplierName || null : null, invoiceNumber: row.source === "purchase" ? row.invoiceNumber || null : null }).returning();
+          const [inserted] = await tx.insert(orderConsumptions).values({ orderId: id, orderItemId: row.orderItemId, productId: row.productId, variantId: row.variantId, requiredQty: row.quantity, consumedQty: row.quantity, unitCost, source: row.source, settlement: row.source === "purchase" ? row.settlement : null, paymentLocation: row.source === "purchase" && row.settlement === "paid" ? paymentLocationName : null, paymentAccountId: row.source === "purchase" && row.settlement === "paid" ? row.paymentAccountId : null, supplierName: row.source === "purchase" ? row.supplierName || null : null, invoiceNumber: row.source === "purchase" ? row.invoiceNumber || null : null }).returning();
           currentRows.push(inserted); seen.add(inserted.id);
           if (row.source === "inventory" && row.quantity * unitCost > 0) await postJournal(tx, `مصرف مواد دستی سفارش ${order.number}`, [{ code: "5101", debit: row.quantity * unitCost }, { code: "1201", credit: row.quantity * unitCost }], { type: "order_component_consumption", id }, user.id);
         }
@@ -319,7 +324,7 @@ export const staffRoutes: Route[] = [
     const supplierItems = supplierOffers.filter(({product})=>!centralItemKeys.has(`${product.id}:0`)).map(({offer,product})=>({productId:product.id,variantId:null,label:product.nameFa,sku:product.sku,unit:product.inventoryBaseUnit,unitCost:offer.costPrice??product.avgCost,centralAvailable:offer.stock-offer.reserved}));
     const mainWarehouse=warehouses.find(w=>w.isDefault);
     const centralStock=mainWarehouse?[...variantRows.filter(({variant})=>!variant.deletedAt||variant.onHand!==0||variant.reserved!==0).map(({variant})=>({id:-variant.id,warehouseId:mainWarehouse.id,productId:variant.productId,variantId:variant.id,onHand:variant.onHand,reserved:variant.reserved})),...productRows.filter(({product})=>!variantRows.some(({variant})=>variant.productId===product.id&&!variant.deletedAt)).map(({product})=>({id:-1_000_000-product.id,warehouseId:mainWarehouse.id,productId:product.id,variantId:null,onHand:product.onHand,reserved:product.reserved}))]:[];
-    return { warehouses, stock:[...centralStock,...stock.filter(row=>!supplierWarehouses.some(w=>w.id===row.warehouseId)),...supplierStock], items:[...items,...supplierItems], parties };
+    return { warehouses, stock:[...centralStock,...stock.filter(row=>!supplierWarehouses.some(w=>w.id===row.warehouseId)),...supplierStock], items:[...items,...supplierItems], parties, paymentAccounts: await listCashAccounts(db) };
   } },
   { method: "POST", pattern: "admin/inventory/warehouses", handler: async (req, _p, meta) => {
     const user = await requireApi("INVENTORY_MANAGE"), b = await body(req), name = str(b.name, 100), code = str(b.code, 20).toUpperCase().replace(/[^A-Z0-9_-]/g, ""), address = str(b.address, 300);
@@ -500,8 +505,7 @@ export const staffRoutes: Route[] = [
   } },
   { method: "POST", pattern: "admin/inventory/parties/:id/payments", handler: async (req, p, m) => {
     const u = await requireApi("INVENTORY_MANAGE"), id = int(p.id, 1), b = await body(req), amount = int(b.amount, 1, 1_000_000_000_000);
-    const location = str(b.paymentLocation, 120);
-    if (!location) throw new HttpError(400, "محل پرداخت را وارد کنید");
+    const paymentAccountId = int(b.paymentAccountId, 1);
     return db.transaction(async (tx) => {
       const detail = await ensureInventoryPartyDetail(tx, id);
       const [party] = await tx.select().from(inventoryParties).where(eq(inventoryParties.id, id));
@@ -510,9 +514,10 @@ export const staffRoutes: Route[] = [
       const outstanding = Number(row?.balance ?? 0);
       if (amount > outstanding) throw new HttpError(400, `مانده بدهی ${party.name} فقط ${outstanding.toLocaleString("fa-IR")} است`);
       const trackingNumber = str(b.trackingNumber, 100), note = str(b.note, 300);
-      const [payment] = await tx.insert(inventorySupplierPayments).values({ partyId: id, amount, paymentLocation: location, trackingNumber: trackingNumber || null, note: note || null, userId: u.id }).returning();
-      const entry = await postJournal(tx, `تسویه حساب با ${party.name} · ${location}${trackingNumber ? ` · پیگیری ${trackingNumber}` : ""}`, [
-        { code: "2104", debit: amount, detail1Id: detail.id }, { code: "1101", credit: amount, description: `${location}${trackingNumber ? ` · پیگیری ${trackingNumber}` : ""}` },
+      const paymentAccount = await requireCashAccount(tx, paymentAccountId);
+      const [payment] = await tx.insert(inventorySupplierPayments).values({ partyId: id, amount, paymentLocation: paymentAccount.name, paymentAccountId, trackingNumber: trackingNumber || null, note: note || null, userId: u.id }).returning();
+      const entry = await postJournal(tx, `تسویه حساب با ${party.name} · ${paymentAccount.name}${trackingNumber ? ` · پیگیری ${trackingNumber}` : ""}`, [
+        { code: "2104", debit: amount, detail1Id: detail.id }, { code: paymentAccount.code, credit: amount, description: `${paymentAccount.name}${trackingNumber ? ` · پیگیری ${trackingNumber}` : ""}` },
       ], { type: "inventory_supplier_payment", id: payment.id }, u.id);
       if (entry) await tx.update(inventorySupplierPayments).set({ journalEntryId: entry.id }).where(eq(inventorySupplierPayments.id, payment.id));
       await audit(tx, { userId: u.id, ...m }, "inventory_supplier.settlement", "inventory_party", id, { outstanding }, { paymentId: payment.id, amount, outstandingAfter: outstanding - amount });
@@ -534,7 +539,7 @@ export const staffRoutes: Route[] = [
     if (operationType !== "adjust" && receiptType && receiptType !== operationType) throw new HttpError(400, "نوع رسید با نوع عملیات مطابقت ندارد");
     const receipt = qty > 0 && operationType !== "adjust" ? {
       type: normalizedReceiptType as "purchase" | "consignment", partyId: int(b.partyId, 1), invoiceNumber: str(b.invoiceNumber, 100),
-      paymentLocation: str(b.paymentLocation, 120), paymentTrackingNumber: str(b.paymentTrackingNumber, 100), paidAmount: int(b.paidAmount ?? 0, 0, 1_000_000_000_000),
+      paymentLocation: "", paymentAccountId: b.paymentAccountId ? int(b.paymentAccountId, 1) : null, paymentTrackingNumber: str(b.paymentTrackingNumber, 100), paidAmount: int(b.paidAmount ?? 0, 0, 1_000_000_000_000), discount: int(b.discount ?? 0, 0, 1_000_000_000_000),
     } : undefined;
     if (qty > 0 && receiptType === "purchase" && !receipt?.invoiceNumber) throw new HttpError(400, "شماره فاکتور خرید را وارد کنید");
     await receiveStock({ userId: u.id, ...m }, idParam(p.id), qty, int(b.unitCost ?? 0), int(b.freight ?? 0), int(b.customs ?? 0), str(b.note, 300), b.variantId ? int(b.variantId, 1) : undefined, receipt, operationType === "adjust");

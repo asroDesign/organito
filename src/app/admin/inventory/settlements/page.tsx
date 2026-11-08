@@ -6,11 +6,13 @@ import { accounts, inventoryParties, inventoryReceipts, inventorySupplierPayment
 import { requirePage } from "@/lib/auth";
 import { Card, PageHeader, Table, Td } from "@/components/ui";
 import { InventorySettlementForm } from "@/components/InventorySettlementForm";
+import { listCashAccounts } from "@/lib/accounting";
 import { faNum, jdate, toman } from "@/lib/util";
 
 export default async function InventorySettlements() {
   await requirePage({ perm: "INVENTORY_MANAGE" });
   const parties = await db.select().from(inventoryParties).orderBy(inventoryParties.name);
+  const paymentAccounts = await listCashAccounts(db);
   const balances = await db.select({ detailId: journalLines.detail1Id, balance: sql<number>`coalesce(sum(${journalLines.credit} - ${journalLines.debit}),0)` })
     .from(journalLines).innerJoin(accounts, eq(accounts.id, journalLines.accountId)).where(eq(accounts.code, "2104")).groupBy(journalLines.detail1Id);
   const balanceByDetail = new Map(balances.map((row) => [row.detailId, Number(row.balance)]));
@@ -25,7 +27,7 @@ export default async function InventorySettlements() {
         const balance = balanceByDetail.get(party.detailAccountId) ?? 0;
         return <Card key={party.id} title={party.name} action={<span className={`font-bold ${balance > 0 ? "text-rose-700" : "text-emerald-700"}`}>مانده بستانکار: {toman(balance)}</span>}>
           <div className="mb-3 text-xs text-slate-500">{party.phone || "بدون شماره تماس"} · حساب تفصیلی {party.detailAccountId ? faNum(party.detailAccountId) : "تعریف‌نشده"}</div>
-          {balance > 0 ? <InventorySettlementForm partyId={party.id} balance={balance} /> : <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">در حال حاضر بدهی ثبت‌شده‌ای برای تسویه ندارد.</p>}
+          {balance > 0 ? <InventorySettlementForm partyId={party.id} balance={balance} paymentAccounts={paymentAccounts} /> : <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">در حال حاضر بدهی ثبت‌شده‌ای برای تسویه ندارد.</p>}
         </Card>;
       })}
       {!parties.length && <Card title="تولیدکننده‌ای ثبت نشده است"><p className="text-sm text-slate-500">ابتدا از صفحه انبار مرکزی تولیدکننده یا صاحب کالا را تعریف کنید.</p></Card>}

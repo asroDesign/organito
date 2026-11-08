@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, categories, detailAccounts, discountCodes, incompleteCarts, journalLines, media, products, productVariants, productPriceHistory, sellers, smsTemplates, smsLogs, ticketDepartments, tickets, users, centralLoyaltyMembers } from "@/db/schema";
+import { accounts, categories, detailAccounts, discountCodes, incompleteCarts, journalEntries, journalLines, media, products, productVariants, productPriceHistory, sellers, smsTemplates, smsLogs, ticketDepartments, tickets, users, centralLoyaltyMembers } from "@/db/schema";
 import { requireApi, rateLimit, hashPassword, verifyPassword } from "../auth";
 import { audit } from "../audit";
-import { ensurePaymentDetail, postJournal } from "../accounting";
+import { ensurePaymentDetail, listCashAccounts, postJournal, requireCashAccount } from "../accounting";
 import { HttpError, int, slugify, str } from "../util";
 import { SMS_EVENTS, extractVars, retryLog, sendSms, sendTemplateTo } from "../sms";
 import { analyticsSessionFromCookie } from "../analytics";
@@ -290,6 +290,7 @@ export const extraRoutes: Route[] = [
     const code = str(b.code, 12), name = str(b.name, 120);
     if (!/^\d{1,12}$/.test(code) || !name) throw new HttpError(400, "کد عددی و نام الزامی است");
     let type = String(b.type);
+    const cashAccountType = b.cashAccountType === "bank" || b.cashAccountType === "cash" || b.cashAccountType === "petty_cash" ? b.cashAccountType : null;
     let parentId: number | null = null;
     if (level !== "group") {
       const [parent] = await db.select().from(accounts).where(eq(accounts.id, int(b.parentId, 1)));
@@ -298,7 +299,8 @@ export const extraRoutes: Route[] = [
       if (!code.startsWith(parent.code)) throw new HttpError(400, `کد باید با کد والد (${parent.code}) شروع شود`);
       parentId = parent.id; type = parent.type;
     } else if (!["asset", "liability", "equity", "revenue", "expense"].includes(type)) throw new HttpError(400, "ماهیت حساب نامعتبر");
-    const [a] = await db.insert(accounts).values({ code, name, level, type, parentId }).returning();
+    if (cashAccountType && (level !== "subsidiary" || type !== "asset")) throw new HttpError(400, "بانک، صندوق یا تنخواه باید حساب معین از نوع دارایی باشد");
+    const [a] = await db.insert(accounts).values({ code, name, level, type, parentId, cashAccountType }).returning();
     await audit(db, { userId: u.id, ...m }, "account.create", "account", a.id, null, a);
     return a;
   } },
@@ -317,8 +319,10 @@ export const extraRoutes: Route[] = [
       return { ok: true };
     }
     const name = str(b.name, 120) || a.name;
-    await db.update(accounts).set({ name }).where(eq(accounts.id, id));
-    await audit(db, { userId: u.id, ...m }, "account.update", "account", id, { name: a.name }, { name });
+    const cashAccountType = b.cashAccountType === undefined ? a.cashAccountType : b.cashAccountType === "bank" || b.cashAccountType === "cash" || b.cashAccountType === "petty_cash" ? b.cashAccountType : null;
+    if (cashAccountType && (a.level !== "subsidiary" || a.type !== "asset")) throw new HttpError(400, "بانک، صندوق یا تنخواه باید حساب معین از نوع دارایی باشد");
+    await db.update(accounts).set({ name, cashAccountType }).where(eq(accounts.id, id));
+    await audit(db, { userId: u.id, ...m }, "account.update", "account", id, { name: a.name, cashAccountType: a.cashAccountType }, { name, cashAccountType });
     return { ok: true };
   } },
   { method: "POST", pattern: "admin/detail-accounts", handler: async (req, _p, m) => {
@@ -348,40 +352,44 @@ export const extraRoutes: Route[] = [
     await audit(db, { userId: u.id, ...m }, "detail_account.update", "detail_account", id, d, patch);
     return { ok: true };
   } },
+  { method: "GET", pattern: "admin/accounting/payment-accounts", handler: async () => {
+    await requireApi("ACCOUNTING_MANAGE");
+    return listCashAccounts(db);
+  } },
   { method: "POST", pattern: "admin/accounting/gateway-settlement", handler: async (req, _p, m) => {
     const u = await requireApi("ACCOUNTING_MANAGE"), b = await body(req);
-    const gatewayName = str(b.gatewayName, 120), bankName = str(b.bankName, 120);
+    const gatewayName = str(b.gatewayName, 120), paymentAccountId = int(b.paymentAccountId, 1);
     const gross = int(b.gross, 1, 1_000_000_000_000), fee = int(b.fee ?? 0, 0, 1_000_000_000_000), net = int(b.net, 1, 1_000_000_000_000);
-    if (!gatewayName || !bankName) throw new HttpError(400, "نام درگاه و حساب بانکی الزامی است");
+    if (!gatewayName) throw new HttpError(400, "نام درگاه الزامی است");
     if (gross !== fee + net) throw new HttpError(400, "مبلغ ناخالص باید برابر جمع مبلغ واریزی و کارمزد باشد");
     const date = parseDate(b.date), tracking = str(b.tracking, 120);
     return db.transaction(async (tx) => {
       const gateway = await ensurePaymentDetail(tx, "GATEWAY", gatewayName);
-      const bank = await ensurePaymentDetail(tx, "BANK", bankName);
+      const bank = await requireCashAccount(tx, paymentAccountId);
       const lines = [
-        { code: "1103", debit: net, detail1Id: bank.id, description: `واریز خالص تسویه ${gatewayName}${tracking ? ` · پیگیری ${tracking}` : ""}` },
+        { code: bank.code, debit: net, description: `واریز خالص تسویه ${gatewayName}${tracking ? ` · پیگیری ${tracking}` : ""}` },
         ...(fee ? [{ code: "5203", debit: fee, detail1Id: gateway.id, description: `کارمزد تسویه ${gatewayName}` }] : []),
         { code: "1101", credit: gross, detail1Id: gateway.id, description: `خروج وجه از درگاه ${gatewayName}` },
       ];
       const entry = await postJournal(tx, `تسویه درگاه ${gatewayName}${tracking ? ` · ${tracking}` : ""}`, lines, { type: "gateway_settlement", id: 0 }, u.id, date);
-      await audit(tx, { userId: u.id, ...m }, "accounting.gateway_settlement", "journal", entry?.id ?? null, null, { gatewayName, bankName, gross, fee, net, tracking });
+      await audit(tx, { userId: u.id, ...m }, "accounting.gateway_settlement", "journal", entry?.id ?? null, null, { gatewayName, paymentAccountId, gross, fee, net, tracking });
       return { id: entry?.id };
     });
   } },
   { method: "POST", pattern: "admin/accounting/bank-expense", handler: async (req, _p, m) => {
     const u = await requireApi("ACCOUNTING_MANAGE"), b = await body(req);
-    const bankName = str(b.bankName, 120), code = str(b.expenseCode, 12), amount = int(b.amount, 1, 1_000_000_000_000);
+    const paymentAccountId = int(b.paymentAccountId, 1), code = str(b.expenseCode, 12), amount = int(b.amount, 1, 1_000_000_000_000);
     const description = str(b.description, 240);
-    if (!bankName || !description) throw new HttpError(400, "نام بانک و شرح هزینه الزامی است");
+    if (!description) throw new HttpError(400, "شرح هزینه الزامی است");
     const [expense] = await db.select().from(accounts).where(eq(accounts.code, code));
     if (!expense || expense.type !== "expense" || expense.level !== "subsidiary") throw new HttpError(400, "حساب هزینه معتبر نیست");
     const date = parseDate(b.date), tracking = str(b.tracking, 120);
     return db.transaction(async (tx) => {
-      const bank = await ensurePaymentDetail(tx, "BANK", bankName);
-      const entry = await postJournal(tx, `پرداخت هزینه از بانک ${bankName}: ${description}${tracking ? ` · ${tracking}` : ""}`,
-        [{ code, debit: amount, description }, { code: "1103", credit: amount, detail1Id: bank.id, description: `پرداخت از بانک ${bankName}` }],
+      const bank = await requireCashAccount(tx, paymentAccountId);
+      const entry = await postJournal(tx, `پرداخت هزینه از ${bank.name}: ${description}${tracking ? ` · ${tracking}` : ""}`,
+        [{ code, debit: amount, description }, { code: bank.code, credit: amount, description: `پرداخت از ${bank.name}` }],
         { type: "bank_expense", id: 0 }, u.id, date);
-      await audit(tx, { userId: u.id, ...m }, "accounting.bank_expense", "journal", entry?.id ?? null, null, { bankName, code, amount, description, tracking });
+      await audit(tx, { userId: u.id, ...m }, "accounting.bank_expense", "journal", entry?.id ?? null, null, { paymentAccountId, code, amount, description, tracking });
       return { id: entry?.id };
     });
   } },
@@ -414,6 +422,40 @@ export const extraRoutes: Route[] = [
       return e;
     });
     return { id: e?.id };
+  } },
+  { method: "PUT", pattern: "admin/journal/:id", handler: async (req, p, m) => {
+    const u = await requireApi("ACCOUNTING_MANAGE"), id = idParam(p.id), b = await body(req);
+    const [entry] = await db.select().from(journalEntries).where(eq(journalEntries.id, id));
+    if (!entry) throw new HttpError(404, "سند یافت نشد");
+    if (!(["manual", "bank_expense", "gateway_settlement"].includes(entry.refType ?? "") && entry.status === "posted" && !entry.reversalOf)) throw new HttpError(400, "این سند از مبدأ خودکار آمده و از صفحه اسناد قابل ویرایش نیست");
+    const raw = Array.isArray(b.lines) ? (b.lines as Record<string, unknown>[]) : [];
+    const lines = raw.map((l) => ({ code: str(l.code, 12), debit: int(l.debit ?? 0), credit: int(l.credit ?? 0), description: str(l.description, 200) || undefined,
+      detail1Id: l.detail1Id ? int(l.detail1Id, 1) : null, detail2Id: l.detail2Id ? int(l.detail2Id, 1) : null, detail3Id: l.detail3Id ? int(l.detail3Id, 1) : null })).filter((l) => l.debit > 0 || l.credit > 0);
+    if (lines.length < 2 || lines.some((l) => l.debit > 0 && l.credit > 0)) throw new HttpError(400, "سند باید حداقل دو آرتیکل متوازن داشته باشد");
+    const debit = lines.reduce((sum, l) => sum + l.debit, 0), credit = lines.reduce((sum, l) => sum + l.credit, 0);
+    if (!Number.isSafeInteger(debit) || debit !== credit) throw new HttpError(400, "جمع بدهکار و بستانکار برابر نیست");
+    const uniqueCodes = [...new Set(lines.map((l) => l.code))];
+    const accountsForLines = await db.select().from(accounts).where(inArray(accounts.code, uniqueCodes));
+    if (accountsForLines.length !== uniqueCodes.length || accountsForLines.some((a) => a.level !== "subsidiary")) throw new HttpError(400, "همه حساب‌ها باید معین معتبر باشند");
+    const detailIds = [...new Set(lines.flatMap((l) => [l.detail1Id, l.detail2Id, l.detail3Id]).filter((v): v is number => !!v))];
+    const detailsFound = detailIds.length ? await db.select().from(detailAccounts).where(inArray(detailAccounts.id, detailIds)) : [];
+    if (detailsFound.length !== detailIds.length) throw new HttpError(400, "حساب تفصیلی معتبر نیست");
+    for (const line of lines) for (const [key, level] of [["detail1Id", 1], ["detail2Id", 2], ["detail3Id", 3]] as const) {
+      const detailId = line[key];
+      if (detailId && detailsFound.find((d) => d.id === detailId)?.level !== level) throw new HttpError(400, `تفصیلی سطح ${level} نامعتبر است`);
+    }
+    const date = parseDate(b.date), description = str(b.description, 300) || entry.description;
+    await db.transaction(async (tx) => {
+      const [locked] = await tx.select().from(journalEntries).where(eq(journalEntries.id, id)).for("update");
+      if (!locked || locked.status !== "posted" || locked.reversalOf || !["manual", "bank_expense", "gateway_settlement"].includes(locked.refType ?? "")) throw new HttpError(409, "سند در همین زمان تغییر کرده یا قابل ویرایش نیست");
+      const oldLines = await tx.select().from(journalLines).where(eq(journalLines.entryId, id));
+      await tx.update(journalEntries).set({ description, entryDate: date }).where(eq(journalEntries.id, id));
+      await tx.delete(journalLines).where(eq(journalLines.entryId, id));
+      const accountByCode = new Map(accountsForLines.map((a) => [a.code, a.id]));
+      await tx.insert(journalLines).values(lines.map((line) => ({ entryId: id, accountId: accountByCode.get(line.code)!, debit: line.debit, credit: line.credit, description: line.description, detail1Id: line.detail1Id, detail2Id: line.detail2Id, detail3Id: line.detail3Id })));
+      await audit(tx, { userId: u.id, ...m }, "journal.update", "journal", id, { description: locked.description, entryDate: locked.entryDate, lines: oldLines }, { description, entryDate: date, lines });
+    });
+    return { ok: true };
   } },
 
   // ---------- customer profile ----------

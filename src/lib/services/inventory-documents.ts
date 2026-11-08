@@ -3,7 +3,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, inventoryDocuments, inventoryReceipts, inventoryConsignmentLots, inventorySupplierPayments, inventoryWarehouses, inventoryWarehouseStock, products, productVariants, sellerOffers, type InventoryDocumentItem } from '@/db/schema';
 import { audit } from '../audit';
-import { postJournal } from '../accounting';
+import { postJournal, requireCashAccount } from '../accounting';
 import { HttpError, genNumber, str } from '../util';
 import { allocateCharge, documentInteger, documentLines } from '../inventory-document-input';
 import type { Ctx, DB } from '../types';
@@ -113,18 +113,22 @@ export async function createInventoryDocument(ctx: Context, body: Record<string,
     const invoiceNumber=str(body.invoiceNumber,100);
     if(type==='purchase'&&!invoiceNumber)throw new HttpError(400,'شماره فاکتور خرید الزامی است');
     if(partyId&&invoiceNumber){const [duplicate]=await tx.select({id:inventoryDocuments.id}).from(inventoryDocuments).where(and(eq(inventoryDocuments.partyId,partyId),eq(inventoryDocuments.invoiceNumber,invoiceNumber),eq(inventoryDocuments.type,type)));if(duplicate)throw new HttpError(409,'این شماره فاکتور برای همین طرف حساب قبلاً ثبت شده است');}
-    const freight=documentInteger(body.freight??0,'هزینه حمل'),customs=documentInteger(body.customs??0,'هزینه جانبی'),paidAmount=documentInteger(body.paidAmount??0,'پرداخت اولیه');
-    if(type!=='purchase'&&(freight||customs||paidAmount))throw new HttpError(400,'هزینه و پرداخت اولیه فقط برای فاکتور خرید قابل ثبت است');
-    const subtotal=items.reduce((s,i)=>s+i.total,0),total=subtotal+freight+customs;
+    const freight=documentInteger(body.freight??0,'هزینه حمل'),customs=documentInteger(body.customs??0,'هزینه جانبی'),discount=documentInteger(body.discount??0,'تخفیف فاکتور'),paidAmount=documentInteger(body.paidAmount??0,'پرداخت اولیه');
+    const paymentAccountId=body.paymentAccountId?documentInteger(body.paymentAccountId,'حساب پرداخت',1):null;
+    if(type!=='purchase'&&(freight||customs||discount||paidAmount))throw new HttpError(400,'هزینه، تخفیف و پرداخت اولیه فقط برای فاکتور خرید قابل ثبت است');
+    const subtotal=items.reduce((s,i)=>s+i.total,0);
+    if(discount>subtotal)throw new HttpError(400,'تخفیف نمی‌تواند از جمع اقلام فاکتور بیشتر باشد');
+    const total=subtotal+freight+customs-discount;
     if(!Number.isSafeInteger(total)||Math.abs(total)>1_000_000_000_000_000)throw new HttpError(400,'مبلغ کل سند خارج از محدوده است');
     if(paidAmount>total&&type==='purchase')throw new HttpError(400,'پرداخت اولیه از مبلغ فاکتور بیشتر است');
-    const paymentLocation=str(body.paymentLocation,120),paymentTrackingNumber=str(body.paymentTrackingNumber,100);
-    if(paidAmount&&!paymentLocation)throw new HttpError(400,'محل پرداخت الزامی است');
+    const paymentAccount=paymentAccountId?await requireCashAccount(tx,paymentAccountId):null,paymentLocation=paymentAccount?.name??'',paymentTrackingNumber=str(body.paymentTrackingNumber,100);
+    if(paidAmount&&!paymentAccount)throw new HttpError(400,'حساب بانک یا صندوق پرداخت را انتخاب کنید');
     const freightParts=allocateCharge(freight,items.map(i=>Math.max(0,i.total))),customsParts=allocateCharge(customs,items.map(i=>Math.max(0,i.total)));
-    for(let i=0;i<items.length;i++){items[i].freight=freightParts[i];items[i].customs=customsParts[i];items[i].total+=freightParts[i]+customsParts[i];}
+    const discountParts=allocateCharge(discount,items.map(i=>Math.max(0,i.total)));
+    for(let i=0;i<items.length;i++){items[i].freight=freightParts[i];items[i].customs=customsParts[i];items[i].discount=discountParts[i];items[i].total+=freightParts[i]+customsParts[i]-discountParts[i];}
     const paidParts=allocateCharge(paidAmount,items.map(i=>Math.max(0,i.total)));
-    const [doc]=await tx.insert(inventoryDocuments).values({number:genNumber(type==='adjust'?'ADJ':'PI'),type,status:'posted',idempotencyKey:key,payloadHash,partyId,partyName:detail?.name,invoiceNumber,documentDate,items,subtotal,freight,customs,total,paidAmount,paymentLocation,paymentTrackingNumber,note,createdBy:ctx.userId,toWarehouseId:primaryWarehouse.id,toWarehouseName:primaryWarehouse.name}).returning();
-    for(const item of items)await receiveStock(ctx,item.productId,item.quantity,item.unitCost,item.freight,item.customs,`${doc.number}${note?' · '+note:''}`,item.variantId??undefined,partyId?{type:type as 'purchase'|'consignment',partyId,invoiceNumber,paymentLocation,paymentTrackingNumber,paidAmount:0}:undefined,type==='adjust',tx,doc.id);
+    const [doc]=await tx.insert(inventoryDocuments).values({number:genNumber(type==='adjust'?'ADJ':'PI'),type,status:'posted',idempotencyKey:key,payloadHash,partyId,partyName:detail?.name,invoiceNumber,documentDate,items,subtotal,freight,customs,discount,total,paidAmount,paymentLocation:paymentLocation||null,paymentAccountId,paymentTrackingNumber,note,createdBy:ctx.userId,toWarehouseId:primaryWarehouse.id,toWarehouseName:primaryWarehouse.name}).returning();
+    for(const item of items)await receiveStock(ctx,item.productId,item.quantity,item.unitCost,item.freight,item.customs,`${doc.number}${note?' · '+note:''}`,item.variantId??undefined,partyId?{type:type as 'purchase'|'consignment',partyId,invoiceNumber,paymentLocation,paymentAccountId,paymentTrackingNumber,paidAmount:0,discount:item.discount??0}:undefined,type==='adjust',tx,doc.id);
     let journalEntryId:number|null=null,paymentJournalEntryId:number|null=null;
     if(type!=='adjust'){
       if(type==='consignment')await tx.insert(accounts).values([{code:'8101',name:'کالای امانی نزد فروشگاه (انتظامی)',level:'subsidiary',type:'memorandum'},{code:'8201',name:'مالکیت دیگران بر کالای امانی (انتظامی)',level:'subsidiary',type:'memorandum'}]).onConflictDoNothing({target:accounts.code});
@@ -132,7 +136,7 @@ export async function createInventoryDocument(ctx: Context, body: Record<string,
       journalEntryId=entry?.id??null;
       const receipts=await tx.select().from(inventoryReceipts).where(eq(inventoryReceipts.documentId,doc.id));
       for(const r of receipts){const ix=items.findIndex(i=>i.productId===r.productId&&i.variantId===r.variantId);await tx.update(inventoryReceipts).set({journalEntryId,paidAmount:paidParts[ix]??0}).where(eq(inventoryReceipts.id,r.id));}
-      if(paidAmount){const payment=await postJournal(tx,`پرداخت اولیه ${doc.number}`,[{code:'2104',debit:paidAmount,detail1Id:detail!.id},{code:'1101',credit:paidAmount,description:paymentLocation+' · '+paymentTrackingNumber}],{type:'inventory_document_payment',id:doc.id},ctx.userId,documentDate);paymentJournalEntryId=payment?.id??null;await tx.insert(inventorySupplierPayments).values({partyId:partyId!,amount:paidAmount,paymentLocation,trackingNumber:paymentTrackingNumber,note:`پرداخت اولیه ${doc.number} · فاکتور ${invoiceNumber}`,journalEntryId:paymentJournalEntryId,userId:ctx.userId});}
+      if(paidAmount){const payment=await postJournal(tx,`پرداخت اولیه ${doc.number}`,[{code:'2104',debit:paidAmount,detail1Id:detail!.id},{code:paymentAccount!.code,credit:paidAmount,description:paymentLocation+' · '+paymentTrackingNumber}],{type:'inventory_document_payment',id:doc.id},ctx.userId,documentDate);paymentJournalEntryId=payment?.id??null;await tx.insert(inventorySupplierPayments).values({partyId:partyId!,amount:paidAmount,paymentLocation,paymentAccountId:paymentAccount!.id,trackingNumber:paymentTrackingNumber,note:`پرداخت اولیه ${doc.number} · فاکتور ${invoiceNumber}`,journalEntryId:paymentJournalEntryId,userId:ctx.userId});}
     }
     await tx.update(inventoryDocuments).set({journalEntryId,paymentJournalEntryId}).where(eq(inventoryDocuments.id,doc.id));
     await audit(tx,ctx,'inventory.document.create','inventory_document',doc.id,null,{number:doc.number,type,total,items:items.length});

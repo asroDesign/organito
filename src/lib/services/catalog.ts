@@ -2,7 +2,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, inventoryConsignmentLots, inventoryParties, inventoryReceipts, inventoryRepackJobs, inventorySupplierPayments, media, productImages, products, productVariants, productPriceHistory, sellerOffers, sellers, stockMovements, users, type Compat, type Spec, type ProductOption, type PurchaseOption, type ProductFaq, type QuantityPriceTier } from "@/db/schema";
 import { audit, notify } from "../audit";
-import { postJournal } from "../accounting";
+import { postJournal, requireCashAccount } from "../accounting";
 import { sendSms } from "../sms";
 import { HttpError, genNumber, int, normalizePn, slugify, str } from "../util";
 import { ensureInventoryPartyDetail, consumeConsignmentLots, postConsignmentPayables, transferConsignmentLots } from "./inventory-accounting";
@@ -356,7 +356,7 @@ export async function setBuyBox(ctx: Ctx & { userId: number }, offerId: number) 
 }
 
 /** Stock receipt/adjustment targets either a simple product or one exact variant. */
-export async function receiveStock(ctx: Ctx & { userId: number }, productId: number, qty: number, unitCost: number, freight: number, customs: number, note: string, variantId?: number, receipt?: { type: "purchase" | "consignment"; partyId: number; invoiceNumber: string; paymentLocation: string; paymentTrackingNumber: string; paidAmount: number }, adjustment = false, transaction?: DB, documentId?: number) {
+export async function receiveStock(ctx: Ctx & { userId: number }, productId: number, qty: number, unitCost: number, freight: number, customs: number, note: string, variantId?: number, receipt?: { type: "purchase" | "consignment"; partyId: number; invoiceNumber: string; paymentLocation: string; paymentAccountId: number | null; paymentTrackingNumber: string; paidAmount: number; discount: number }, adjustment = false, transaction?: DB, documentId?: number) {
   const run = async (tx: DB) => {
     const [p] = await tx.select().from(products).where(eq(products.id, productId)).for("update");
     if (!p) throw new HttpError(404, "محصول یافت نشد");
@@ -370,17 +370,20 @@ export async function receiveStock(ctx: Ctx & { userId: number }, productId: num
     if (qty > 0) {
       const currentUnitCost = stockVariant?.costPrice ?? p.avgCost;
       const inboundUnitCost = adjustment && unitCost <= 0 ? currentUnitCost : unitCost;
-      const landed = adjustment ? inboundUnitCost * qty : unitCost * qty + freight + customs;
+      const landed = adjustment ? inboundUnitCost * qty : unitCost * qty + freight + customs - (receipt?.discount ?? 0);
       let receiptId: number | null = null;
       let partyDetailId: number | null = null;
       let receiptPartyName = "";
       if (receipt) {
+        if (receipt.discount < 0 || receipt.discount > unitCost * qty) throw new HttpError(400, "تخفیف باید بین صفر و جمع بهای کالا باشد");
         if (receipt.paidAmount < 0 || receipt.paidAmount > landed) throw new HttpError(400, "مبلغ پرداخت‌شده باید بین صفر و جمع فاکتور باشد");
-        if (receipt.paidAmount > 0 && !receipt.paymentLocation) throw new HttpError(400, "محل پرداخت را وارد کنید");
+        if (receipt.paidAmount > 0 && !receipt.paymentAccountId) throw new HttpError(400, "حساب بانک یا صندوق پرداخت را انتخاب کنید");
+        const paymentAccount = receipt.paidAmount > 0 ? await requireCashAccount(tx, receipt.paymentAccountId!) : null;
+        if (paymentAccount) receipt.paymentLocation = paymentAccount.name;
         const detail = await ensureInventoryPartyDetail(tx, receipt.partyId);
         partyDetailId = detail.id;
         receiptPartyName = detail.name;
-        const [savedReceipt] = await tx.insert(inventoryReceipts).values({ documentId: documentId ?? null, number: genNumber("IR"), type: receipt.type, partyId: receipt.partyId, productId, variantId: stockVariant?.id ?? null, quantity: qty, unitCost, freight, customs, total: landed, invoiceNumber: receipt.invoiceNumber || null, paymentLocation: receipt.paymentLocation || null, paymentTrackingNumber: receipt.paymentTrackingNumber || null, paidAmount: receipt.paidAmount, note: note || null, userId: ctx.userId }).returning({ id: inventoryReceipts.id });
+        const [savedReceipt] = await tx.insert(inventoryReceipts).values({ documentId: documentId ?? null, number: genNumber("IR"), type: receipt.type, partyId: receipt.partyId, productId, variantId: stockVariant?.id ?? null, quantity: qty, unitCost, freight, customs, discount: receipt.discount, total: landed, invoiceNumber: receipt.invoiceNumber || null, paymentLocation: receipt.paymentLocation || null, paymentAccountId: receipt.paymentAccountId, paymentTrackingNumber: receipt.paymentTrackingNumber || null, paidAmount: receipt.paidAmount, note: note || null, userId: ctx.userId }).returning({ id: inventoryReceipts.id });
         receiptId = savedReceipt.id;
       }
       if (stockVariant) {
@@ -426,10 +429,11 @@ export async function receiveStock(ctx: Ctx & { userId: number }, productId: num
           if (entry) await tx.update(inventoryReceipts).set({ journalEntryId: entry.id }).where(eq(inventoryReceipts.id, receiptId!));
         }
         if (receipt.paidAmount > 0) {
-          const paymentEntry = await postJournal(tx, `پرداخت فاکتور خرید ${receipt.invoiceNumber || receiptId} · ${receipt.paymentLocation}`, [
-            { code: "2104", debit: receipt.paidAmount, detail1Id: partyDetailId }, { code: "1101", credit: receipt.paidAmount, description: `${receipt.paymentLocation}${receipt.paymentTrackingNumber ? ` · پیگیری ${receipt.paymentTrackingNumber}` : ""}` },
+          const paymentAccount = await requireCashAccount(tx, receipt.paymentAccountId!);
+          const paymentEntry = await postJournal(tx, `پرداخت فاکتور خرید ${receipt.invoiceNumber || receiptId} · ${paymentAccount.name}`, [
+            { code: "2104", debit: receipt.paidAmount, detail1Id: partyDetailId }, { code: paymentAccount.code, credit: receipt.paidAmount, description: `${paymentAccount.name}${receipt.paymentTrackingNumber ? ` · پیگیری ${receipt.paymentTrackingNumber}` : ""}` },
           ], { type: "inventory_receipt_payment", id: receiptId! }, ctx.userId);
-          await tx.insert(inventorySupplierPayments).values({ partyId: receipt.partyId, amount: receipt.paidAmount, paymentLocation: receipt.paymentLocation, trackingNumber: receipt.paymentTrackingNumber || null, note: `پرداخت اولیه فاکتور ${receipt.invoiceNumber || receiptId}`, journalEntryId: paymentEntry?.id ?? null, userId: ctx.userId });
+          await tx.insert(inventorySupplierPayments).values({ partyId: receipt.partyId, amount: receipt.paidAmount, paymentLocation: paymentAccount.name, paymentAccountId: paymentAccount.id, trackingNumber: receipt.paymentTrackingNumber || null, note: `پرداخت اولیه فاکتور ${receipt.invoiceNumber || receiptId}`, journalEntryId: paymentEntry?.id ?? null, userId: ctx.userId });
         }
       } else if (adjustment) {
         const [{ id: parentId } = { id: null }] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.code, "4"));
@@ -438,7 +442,7 @@ export async function receiveStock(ctx: Ctx & { userId: number }, productId: num
       } else if (!receipt) {
         // Keep compatibility with existing system-generated stock initialization calls.
         await postJournal(tx, `خرید و ورود کالا ${p.sku}`, [
-          { code: "1201", debit: landed }, { code: "2104", credit: unitCost * qty }, { code: "1101", credit: freight + customs, description: "حمل و گمرک" },
+          { code: "1201", debit: landed }, { code: "2104", credit: landed, description: "ثبت خرید و هزینه‌های جانبی در حساب پرداختنی" },
         ], { type: documentId ? "inventory_document" : "product", id: documentId ?? productId }, ctx.userId);
       }
     } else {

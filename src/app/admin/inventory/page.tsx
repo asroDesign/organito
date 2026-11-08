@@ -12,12 +12,14 @@ import { InventoryProductPicker } from "@/components/InventoryProductPicker";
 import { faNum, jdate, toman } from "@/lib/util";
 import { InventoryWarehousesClient } from "@/components/InventoryWarehousesClient";
 import { InventoryConsumablesManager } from "@/components/InventoryConsumablesManager";
+import { listCashAccounts } from "@/lib/accounting";
 
 export default async function Inventory({ searchParams }: { searchParams: Promise<{ page?: string; pageSize?: string; movementPage?: string; movementPageSize?: string }> }) {
   await requirePage({ perm: "INVENTORY_MANAGE" });
   const sp = await searchParams;
   const list = await db.select().from(products).where(sql`${products.source} = 'central' and ${products.status} <> 'deleted'`).orderBy(products.nameFa);
   const parties = await db.select({ id: inventoryParties.id, name: inventoryParties.name }).from(inventoryParties).where(eq(inventoryParties.enabled, true)).orderBy(inventoryParties.name);
+  const paymentAccounts = await listCashAccounts(db);
   const variants = await db.select({ v: productVariants, p: products }).from(productVariants).innerJoin(products, eq(products.id, productVariants.productId)).where(sql`${products.source} = 'central' and ${products.status} <> 'deleted'`).orderBy(products.nameFa, productVariants.title);
   const consignmentRows = await db.select({ lot: inventoryConsignmentLots, party: inventoryParties.name }).from(inventoryConsignmentLots).innerJoin(inventoryParties, eq(inventoryParties.id, inventoryConsignmentLots.partyId)).where(sql`${inventoryConsignmentLots.remainingQty} > 0 and ${inventoryConsignmentLots.warehouseId} is null`);
   const consignmentByStock = new Map<string, { name: string; quantity: number }[]>();
@@ -67,7 +69,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
           <Link className="btn-primary w-full" href="/admin/inventory/documents">ثبت صورتحساب چندقلمی</Link>
           <div className="mt-6 border-t border-slate-200 pt-5">
             <h3 className="mb-3 text-sm font-bold">ثبت تکی و سریع</h3>
-            <InventoryProductPicker items={choices} parties={parties} />
+          <InventoryProductPicker items={choices} parties={parties} paymentAccounts={paymentAccounts} />
           </div>
         </Card>
         <Card title="بسته‌بندی / تبدیل فله به تنوع آماده فروش" className="min-w-0">
