@@ -427,7 +427,7 @@ export const extraRoutes: Route[] = [
     const u = await requireApi("ACCOUNTING_MANAGE"), id = idParam(p.id), b = await body(req);
     const [entry] = await db.select().from(journalEntries).where(eq(journalEntries.id, id));
     if (!entry) throw new HttpError(404, "سند یافت نشد");
-    if (!(["manual", "bank_expense", "gateway_settlement"].includes(entry.refType ?? "") && entry.status === "posted" && !entry.reversalOf)) throw new HttpError(400, "این سند از مبدأ خودکار آمده و از صفحه اسناد قابل ویرایش نیست");
+    if (entry.status !== "posted" || entry.reversalOf) throw new HttpError(400, "فقط اسناد قطعی و برگشت‌نخورده قابل ویرایش هستند");
     const raw = Array.isArray(b.lines) ? (b.lines as Record<string, unknown>[]) : [];
     const lines = raw.map((l) => ({ code: str(l.code, 12), debit: int(l.debit ?? 0), credit: int(l.credit ?? 0), description: str(l.description, 200) || undefined,
       detail1Id: l.detail1Id ? int(l.detail1Id, 1) : null, detail2Id: l.detail2Id ? int(l.detail2Id, 1) : null, detail3Id: l.detail3Id ? int(l.detail3Id, 1) : null })).filter((l) => l.debit > 0 || l.credit > 0);
@@ -447,7 +447,7 @@ export const extraRoutes: Route[] = [
     const date = parseDate(b.date), description = str(b.description, 300) || entry.description;
     await db.transaction(async (tx) => {
       const [locked] = await tx.select().from(journalEntries).where(eq(journalEntries.id, id)).for("update");
-      if (!locked || locked.status !== "posted" || locked.reversalOf || !["manual", "bank_expense", "gateway_settlement"].includes(locked.refType ?? "")) throw new HttpError(409, "سند در همین زمان تغییر کرده یا قابل ویرایش نیست");
+      if (!locked || locked.status !== "posted" || locked.reversalOf) throw new HttpError(409, "سند در همین زمان تغییر کرده یا قابل ویرایش نیست");
       const oldLines = await tx.select().from(journalLines).where(eq(journalLines.entryId, id));
       await tx.update(journalEntries).set({ description, entryDate: date }).where(eq(journalEntries.id, id));
       await tx.delete(journalLines).where(eq(journalLines.entryId, id));
