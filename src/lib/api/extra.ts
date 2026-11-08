@@ -440,15 +440,15 @@ export const extraRoutes: Route[] = [
     const detailIds = [...new Set(lines.flatMap((l) => [l.detail1Id, l.detail2Id, l.detail3Id]).filter((v): v is number => !!v))];
     const detailsFound = detailIds.length ? await db.select().from(detailAccounts).where(inArray(detailAccounts.id, detailIds)) : [];
     if (detailsFound.length !== detailIds.length) throw new HttpError(400, "حساب تفصیلی معتبر نیست");
-    for (const line of lines) for (const [key, level] of [["detail1Id", 1], ["detail2Id", 2], ["detail3Id", 3]] as const) {
-      const detailId = line[key];
-      if (detailId && detailsFound.find((d) => d.id === detailId)?.level !== level) throw new HttpError(400, `تفصیلی سطح ${level} نامعتبر است`);
-    }
     const date = parseDate(b.date), description = str(b.description, 300) || entry.description;
     await db.transaction(async (tx) => {
       const [locked] = await tx.select().from(journalEntries).where(eq(journalEntries.id, id)).for("update");
       if (!locked || locked.status !== "posted" || locked.reversalOf) throw new HttpError(409, "سند در همین زمان تغییر کرده یا قابل ویرایش نیست");
-      const oldLines = await tx.select().from(journalLines).where(eq(journalLines.entryId, id));
+      const oldLines = await tx.select().from(journalLines).where(eq(journalLines.entryId, id)).orderBy(journalLines.id);
+      for (let i = 0; i < lines.length; i++) for (const [key, level] of [["detail1Id", 1], ["detail2Id", 2], ["detail3Id", 3]] as const) {
+        const detailId = lines[i][key];
+        if (detailId && detailsFound.find((d) => d.id === detailId)?.level !== level && detailId !== oldLines[i]?.[key]) throw new HttpError(400, `تفصیلی سطح ${level} نامعتبر است`);
+      }
       await tx.update(journalEntries).set({ description, entryDate: date }).where(eq(journalEntries.id, id));
       await tx.delete(journalLines).where(eq(journalLines.entryId, id));
       const accountByCode = new Map(accountsForLines.map((a) => [a.code, a.id]));

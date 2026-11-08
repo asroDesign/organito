@@ -128,7 +128,7 @@ function Trial({ bals }: { bals: Bal[] }) {
 async function JournalList({ sp, details, accounts: accountsList, compact }: { sp: SP; details: (typeof detailAccounts.$inferSelect)[]; accounts: [string, string][]; compact?: boolean }) {
   const c = range(sp);
   const entries = await db.select().from(journalEntries).where(c.length ? and(...c) : undefined).orderBy(compact ? journalEntries.entryDate : desc(journalEntries.number)).limit(compact ? 300 : 40);
-  const lines = entries.length ? await db.select({ l: journalLines, code: accounts.code, name: accounts.name }).from(journalLines).innerJoin(accounts, eq(accounts.id, journalLines.accountId)).where(inArray(journalLines.entryId, entries.map((e) => e.id))) : [];
+  const lines = entries.length ? await db.select({ l: journalLines, code: accounts.code, name: accounts.name }).from(journalLines).innerJoin(accounts, eq(accounts.id, journalLines.accountId)).where(inArray(journalLines.entryId, entries.map((e) => e.id))).orderBy(journalLines.id) : [];
   const dn = (id: number | null) => (id ? details.find((d) => d.id === id)?.name ?? "" : "");
   if (compact) {
     return (
