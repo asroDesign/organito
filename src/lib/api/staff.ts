@@ -1,7 +1,7 @@
 import { createInventoryDocument } from "../services/inventory-documents";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, inventoryParties, inventorySupplierPayments, journalLines, orderItems, orders, payments, centralPosSales, centralPosItems, sellerPosSales, sellers, settings, smsTemplates, tickets, users, sellerShipments, sellerPosItems, ticketMessages, ticketDepartments, notifications, inventoryWarehouses, inventoryWarehouseStock, productVariants, products, sellerOffers, stockMovements } from "@/db/schema";
+import { accounts, inventoryParties, inventorySupplierPayments, journalLines, orderItems, orderCostEntries, orders, payments, centralPosSales, centralPosItems, sellerPosSales, sellers, settings, smsTemplates, tickets, users, sellerShipments, sellerPosItems, ticketMessages, ticketDepartments, notifications, inventoryWarehouses, inventoryWarehouseStock, productVariants, products, sellerOffers, stockMovements } from "@/db/schema";
 import { requireApi, rateLimit, hashPassword } from "../auth";
 import { audit } from "../audit";
 import { postJournal, reverseJournal } from "../accounting";
@@ -33,10 +33,11 @@ export const staffRoutes: Route[] = [
       if (!order) throw new HttpError(404, "سفارش پیدا نشد");
       const [[customer], items, paymentRows] = await Promise.all([
         db.select({ name: users.name, phone: users.phone }).from(users).innerJoin(orders, eq(orders.customerId, users.id)).where(eq(orders.id, id)),
-        db.select({ title: orderItems.title, quantity: orderItems.qty, unitPrice: orderItems.unitPrice, lineTotal: orderItems.lineTotal }).from(orderItems).where(eq(orderItems.orderId, id)),
+        db.select({ id: orderItems.id, title: orderItems.title, quantity: orderItems.qty, unitPrice: orderItems.unitPrice, lineTotal: orderItems.lineTotal, unitCost: orderItems.unitCost, productId: orderItems.productId, variantId: orderItems.variantId, offerId: orderItems.offerId }).from(orderItems).where(eq(orderItems.orderId, id)),
         db.select({ method: payments.method, status: payments.status, amount: payments.amount, refCode: payments.refCode, gateway: payments.gateway, paidAt: payments.paidAt, trackingCode: payments.trackingCode }).from(payments).where(eq(payments.orderId, id)).orderBy(payments.id),
       ]);
-      return { kind, order, customer: customer ?? null, items, payments: paymentRows };
+      const costs = await db.select().from(orderCostEntries).where(eq(orderCostEntries.orderId, id)).orderBy(orderCostEntries.createdAt);
+      return { kind, order, customer: customer ?? null, items, payments: paymentRows, costs: costs.map((cost) => ({ ...cost, itemTitle: items.find((item) => item.id === cost.orderItemId)?.title ?? null })) };
     }
     if (kind === "central") {
       const [sale] = await db.select().from(centralPosSales).where(eq(centralPosSales.id, id));
@@ -54,6 +55,82 @@ export const staffRoutes: Route[] = [
       return { kind, order: { id: sale.id, number: sale.number, status: sale.status, paymentStatus: sale.status === "returned" ? "refunded" : "paid", total: sale.total, itemsSubtotal: sale.subtotal, discount: sale.discount, createdAt: sale.createdAt, paymentMethod: sale.paymentMethod, settlement: sale.settlement, shopName: seller?.shopName ?? "" }, customer: { name: sale.customerName, phone: sale.customerPhone }, items, payments: [] };
     }
     throw new HttpError(400, "نوع سفارش نامعتبر است");
+  } },
+  { method: "POST", pattern: "admin/orders/:id/costs", handler: async (req, p, meta) => {
+    const user = await requireApi("ORDERS_MANAGE"), id = idParam(p.id), b = await body(req);
+    const kind = str(b.kind, 20), settlement = str(b.settlement, 20);
+    if (!(["purchase", "packaging", "shipping"].includes(kind)) || !(["paid", "payable"].includes(settlement))) throw new HttpError(400, "نوع هزینه یا وضعیت پرداخت معتبر نیست");
+    const amount = int(b.amount, 1, 10_000_000_000);
+    const supplierName = str(b.supplierName, 120), invoiceNumber = str(b.invoiceNumber, 80), note = str(b.note, 500);
+    const result = await db.transaction(async (tx) => {
+      const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
+      if (!order) throw new HttpError(404, "سفارش پیدا نشد");
+      if (order.paymentStatus !== "paid" || ["cancelled", "returned"].includes(order.status)) throw new HttpError(409, "هزینه فقط برای سفارش پرداخت‌شده و فعال قابل ثبت است");
+      const creditCode = settlement === "paid" ? "1101" : "2104";
+      let itemId: number | null = null, quantity = 1, unitCost: number | null = null, estimatedAmount = 0, journalEntryId: number | null = null;
+      if (kind === "purchase") {
+        itemId = int(b.orderItemId, 1);
+        quantity = int(b.quantity, 1, 10_000);
+        unitCost = int(b.unitCost, 1, 10_000_000_000);
+        const total = quantity * unitCost;
+        if (!Number.isSafeInteger(total) || total > 10_000_000_000) throw new HttpError(400, "جمع مبلغ خرید بیش از حد مجاز است");
+        const [item] = await tx.select().from(orderItems).where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, id))).for("update");
+        if (!item || item.offerId) throw new HttpError(400, "این قلم سفارش قابل ثبت خرید مرکزی نیست");
+        const priorPurchases = await tx.select({ quantity: orderCostEntries.quantity }).from(orderCostEntries).where(and(eq(orderCostEntries.orderId, id), eq(orderCostEntries.orderItemId, item.id), eq(orderCostEntries.kind, "purchase")));
+        const purchasedBefore = priorPurchases.reduce((sum, row) => sum + row.quantity, 0);
+        if (purchasedBefore + quantity > item.qty) throw new HttpError(409, "تعداد خرید ثبت‌شده از تعداد قلم سفارش بیشتر می‌شود");
+
+        const soldMovements = await tx.select({ quantity: stockMovements.qty, unitCost: stockMovements.unitCost }).from(stockMovements).where(and(eq(stockMovements.type, "sale_out"), eq(stockMovements.refType, "order"), eq(stockMovements.refId, id), eq(stockMovements.productId, item.productId), item.variantId ? eq(stockMovements.variantId, item.variantId) : sql`${stockMovements.variantId} is null`));
+        const soldQuantity = Math.min(item.qty, soldMovements.reduce((sum, row) => sum + Math.max(0, -row.quantity), 0));
+        const soldUncosted = Math.max(0, soldQuantity - purchasedBefore);
+        const shippedQuantity = Math.min(quantity, soldUncosted);
+        const receiveQuantity = quantity - shippedQuantity;
+        const totalSoldCost = soldMovements.reduce((sum, row) => sum + Math.max(0, -row.quantity) * Number(row.unitCost ?? 0), 0);
+        let estimatedUnitCost = item.unitCost ?? 0;
+        if (shippedQuantity && soldQuantity) estimatedUnitCost = Math.round(totalSoldCost / soldQuantity);
+        estimatedAmount = estimatedUnitCost * shippedQuantity;
+
+        if (receiveQuantity > 0) {
+          if (item.variantId) {
+            const [variant] = await tx.select().from(productVariants).where(eq(productVariants.id, item.variantId)).for("update");
+            const [product] = await tx.select().from(products).where(eq(products.id, item.productId)).for("update");
+            if (!variant || !product) throw new HttpError(409, "کالای سفارش دیگر در دسترس نیست");
+            const otherReserved = Math.max(0, variant.reserved - item.qty), available = Math.max(0, variant.onHand - otherReserved);
+            if (receiveQuantity > Math.max(0, item.qty - available)) throw new HttpError(409, "این مقدار برای کسری موجودی همین سفارش بیشتر است");
+            const oldCost = variant.costPrice ?? product.avgCost;
+            const nextCost = Math.round((variant.onHand * oldCost + receiveQuantity * unitCost) / Math.max(1, variant.onHand + receiveQuantity));
+            await tx.update(productVariants).set({ onHand: variant.onHand + receiveQuantity, costPrice: nextCost }).where(eq(productVariants.id, variant.id));
+          } else {
+            const [product] = await tx.select().from(products).where(eq(products.id, item.productId)).for("update");
+            if (!product) throw new HttpError(409, "کالای سفارش دیگر در دسترس نیست");
+            const otherReserved = Math.max(0, product.reserved - item.qty), available = Math.max(0, product.onHand - otherReserved);
+            if (receiveQuantity > Math.max(0, item.qty - available)) throw new HttpError(409, "این مقدار برای کسری موجودی همین سفارش بیشتر است");
+            const oldCost = product.avgCost ?? 0;
+            const nextCost = Math.round((product.onHand * oldCost + receiveQuantity * unitCost) / Math.max(1, product.onHand + receiveQuantity));
+            await tx.update(products).set({ onHand: product.onHand + receiveQuantity, avgCost: nextCost }).where(eq(products.id, product.id));
+          }
+          await tx.insert(stockMovements).values({ productId: item.productId, variantId: item.variantId, type: "backorder_receive", qty: receiveQuantity, unitCost, refType: "order", refId: id, note: `خرید پس از سفارش ${order.number}${invoiceNumber ? ` · فاکتور ${invoiceNumber}` : ""}`, userId: user.id });
+        }
+        const purchaseEntry = await postJournal(tx, `خرید پس از سفارش ${order.number} · ${item.title}${supplierName ? ` · ${supplierName}` : ""}${invoiceNumber ? ` · فاکتور ${invoiceNumber}` : ""}`, [{ code: "1201", debit: total }, { code: creditCode, credit: total }], { type: "order_procurement", id }, user.id);
+        journalEntryId = purchaseEntry?.id ?? null;
+        if (shippedQuantity && estimatedAmount !== unitCost * shippedQuantity) {
+          const delta = unitCost * shippedQuantity - estimatedAmount;
+          const adjustment = delta > 0
+            ? [{ code: "5101", debit: delta }, { code: "1201", credit: delta }]
+            : [{ code: "1201", debit: -delta }, { code: "5101", credit: -delta }];
+          const adjustmentEntry = await postJournal(tx, `اصلاح بهای واقعی خرید سفارش ${order.number}`, adjustment, { type: "order_cost_adjustment", id }, user.id);
+          journalEntryId = adjustmentEntry?.id ?? journalEntryId;
+        }
+      } else {
+        const accountCode = kind === "packaging" ? "5202" : "5201";
+        const entry = await postJournal(tx, `${kind === "packaging" ? "هزینه بسته‌بندی" : "هزینه ارسال سایت"} سفارش ${order.number}${note ? ` · ${note}` : ""}`, [{ code: accountCode, debit: amount }, { code: creditCode, credit: amount }], { type: "order_fulfillment_cost", id }, user.id);
+        journalEntryId = entry?.id ?? null;
+      }
+      const [entry] = await tx.insert(orderCostEntries).values({ orderId: id, orderItemId: itemId, kind, quantity, amount: kind === "purchase" ? quantity * (unitCost ?? 0) : amount, unitCost, supplierName: supplierName || null, invoiceNumber: invoiceNumber || null, settlement, estimatedAmount, journalEntryId, userId: user.id }).returning();
+      await audit(tx, { userId: user.id, ...meta }, "order.cost.create", "order", id, null, entry);
+      return entry;
+    });
+    return { ok: true, entry: result };
   } },
   { method: "GET", pattern: "admin/settings/storefront-products", handler: async (req) => {
     await requireApi("SETTINGS_MANAGE");

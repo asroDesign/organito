@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, sql, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   orders, orderItems, sellerShipments, orderHistory, payments, products, productVariants, sellerOffers, sellers,
-  stockMovements, wallets, walletTransactions, users, discountCodes, discountUsages, carriers, referralAwards, incompleteCarts, loyaltyPointEntries, analyticsEvents, type Address,
+  stockMovements, orderCostEntries, wallets, walletTransactions, users, discountCodes, discountUsages, carriers, referralAwards, incompleteCarts, loyaltyPointEntries, analyticsEvents, type Address,
   affiliateProfiles, affiliateProgramSettings, pickupCenters,
 } from "@/db/schema";
 import { activeCarriers, activeFestivals, activeVariantDiscount, applyPct, carrierCost, evaluateCode, festivalFor, safeDiscountPercent } from "../marketing";
@@ -599,13 +599,22 @@ async function deductStock(tx: DB, ctx: Ctx, shipmentId: number, orderId: number
           .where(and(eq(products.id, it.productId), sql`${products.reserved} >= ${it.qty}`)).returning({ id: products.id });
         if (!r.length) throw new HttpError(409, "ناسازگاری موجودی مرکزی");
       }
+      const purchaseCosts = await tx.select({ quantity: orderCostEntries.quantity, amount: orderCostEntries.amount }).from(orderCostEntries)
+        .where(and(eq(orderCostEntries.orderItemId, it.id), eq(orderCostEntries.kind, "purchase")));
+      const purchasedQty = purchaseCosts.reduce((sum, row) => sum + row.quantity, 0);
+      const purchasedAmount = purchaseCosts.reduce((sum, row) => sum + row.amount, 0);
+      backorderReceived = Math.max(backorderReceived, Math.min(it.qty, purchasedQty));
       const consigned = await consumeConsignmentLots(tx, it.productId, it.variantId, Math.max(0, it.qty - backorderReceived), { action: "sale", refType: "order", refId: orderId });
       const consignedQty = consigned.reduce((sum, item) => sum + item.quantity, 0);
       const consignedCost = consigned.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
       await postConsignmentPayables(tx, consigned, `فروش کالای امانی سفارش ${orderNumber}`, { type: "order", id: orderId }, ctx.userId);
       const ownedQty = it.qty - consignedQty;
-      cogs += saleUnitCost * ownedQty;
-      saleUnitCost = Math.round((saleUnitCost * ownedQty + consignedCost) / it.qty);
+      const actualQty = Math.min(ownedQty, purchasedQty);
+      const actualCost = purchasedQty ? Math.round(purchasedAmount * actualQty / purchasedQty) : 0;
+      const estimatedUnitCost = Number(purchasedQty ? it.unitCost ?? saleUnitCost ?? 0 : saleUnitCost ?? it.unitCost ?? 0);
+      const ownedCost = actualCost + estimatedUnitCost * Math.max(0, ownedQty - actualQty);
+      cogs += ownedCost;
+      saleUnitCost = Math.round((ownedCost + consignedCost) / it.qty);
       await tx.update(orderItems).set({ unitCost: saleUnitCost }).where(eq(orderItems.id, it.id));
     }
     await tx.insert(stockMovements).values({ productId: it.productId, variantId: it.variantId, offerId: it.offerId, type: "sale_out", qty: -it.qty, unitCost: saleUnitCost, refType: "order", refId: orderId, userId: ctx.userId });

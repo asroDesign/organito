@@ -779,6 +779,24 @@ export const orderItems = pgTable("order_items", {
   unitCost: money("unit_cost"),
 });
 
+/** Order-specific supplier purchases and site-paid fulfillment costs. */
+export const orderCostEntries = pgTable("order_cost_entries", {
+  id: serial("id").primaryKey(),
+  orderId: integer("order_id").notNull(),
+  orderItemId: integer("order_item_id"),
+  kind: text("kind").notNull(), // purchase | packaging | shipping
+  quantity: integer("quantity").notNull().default(1),
+  amount: money("amount").notNull(),
+  unitCost: bigint("unit_cost", { mode: "number" }),
+  supplierName: text("supplier_name"),
+  invoiceNumber: text("invoice_number"),
+  settlement: text("settlement").notNull().default("payable"), // paid | payable
+  estimatedAmount: money("estimated_amount").notNull().default(0),
+  journalEntryId: integer("journal_entry_id"),
+  userId: integer("user_id"),
+  createdAt: created(),
+}, (t) => [index("order_cost_entries_order_idx").on(t.orderId, t.createdAt), index("order_cost_entries_item_idx").on(t.orderItemId)]);
+
 export const sellerShipments = pgTable("seller_shipments", {
   id: serial("id").primaryKey(),
   orderId: integer("order_id").notNull(),

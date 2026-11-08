@@ -28,6 +28,7 @@ export const CHART: { code: string; name: string; level: string; type: string; p
   { code: "5", name: "هزینه‌ها", level: "group", type: "expense" },
   { code: "5101", name: "بهای تمام‌شده کالای فروش‌رفته", level: "subsidiary", type: "expense", parent: "5" },
   { code: "5201", name: "هزینه حمل و گمرک", level: "subsidiary", type: "expense", parent: "5" },
+  { code: "5202", name: "هزینه بسته‌بندی سفارش", level: "subsidiary", type: "expense", parent: "5" },
   { code: "5302", name: "هزینه پورسانت همکاری در فروش", level: "subsidiary", type: "expense", parent: "5" },
   { code: "8101", name: "کالای امانی نزد فروشگاه (انتظامی)", level: "subsidiary", type: "memorandum" },
   { code: "8201", name: "مالکیت دیگران بر کالای امانی (انتظامی)", level: "subsidiary", type: "memorandum" },

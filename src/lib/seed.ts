@@ -306,6 +306,7 @@ async function ensureMarketing() {
   for (const [code, name, parentCode, type] of [
     ["2105", "پورسانت همکاران فروش پرداختنی", "21", "liability"],
     ["5302", "هزینه پورسانت همکاری در فروش", "5", "expense"],
+    ["5202", "هزینه بسته‌بندی سفارش", "5", "expense"],
   ] as const) {
     const [existing] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.code, code));
     if (!existing) {
