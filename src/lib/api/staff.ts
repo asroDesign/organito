@@ -34,7 +34,7 @@ export const staffRoutes: Route[] = [
       const [[customer], items, paymentRows] = await Promise.all([
         db.select({ name: users.name, phone: users.phone }).from(users).innerJoin(orders, eq(orders.customerId, users.id)).where(eq(orders.id, id)),
         db.select({ id: orderItems.id, title: orderItems.title, quantity: orderItems.qty, unitPrice: orderItems.unitPrice, lineTotal: orderItems.lineTotal, unitCost: orderItems.unitCost, productId: orderItems.productId, variantId: orderItems.variantId, offerId: orderItems.offerId }).from(orderItems).where(eq(orderItems.orderId, id)),
-        db.select({ method: payments.method, status: payments.status, amount: payments.amount, refCode: payments.refCode, gateway: payments.gateway, paidAt: payments.paidAt, trackingCode: payments.trackingCode }).from(payments).where(eq(payments.orderId, id)).orderBy(payments.id),
+        db.select({ method: payments.method, status: payments.status, amount: payments.amount, refCode: payments.refCode, gateway: payments.gateway, paidAt: payments.paidAt, trackingCode: payments.trackingCode, receiptMediaId: payments.receiptMediaId }).from(payments).where(eq(payments.orderId, id)).orderBy(payments.id),
       ]);
       const costs = await db.select().from(orderCostEntries).where(eq(orderCostEntries.orderId, id)).orderBy(orderCostEntries.createdAt);
       return { kind, order, customer: customer ?? null, items, payments: paymentRows, costs: costs.map((cost) => ({ ...cost, itemTitle: items.find((item) => item.id === cost.orderItemId)?.title ?? null })) };
