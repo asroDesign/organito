@@ -8,6 +8,7 @@ import { ActionButton } from "@/components/client";
 import { JournalForm2 } from "@/components/JournalForm2";
 import { AccountManager, DetailManager } from "@/components/AccountManagers";
 import { ReportFilter } from "@/components/ReportFilter";
+import { GatewayAccounting } from "@/components/GatewayAccounting";
 import { faNum, jdate, toman } from "@/lib/util";
 
 type SP = { tab?: string; account?: string; from?: string; to?: string; detail?: string };
@@ -30,7 +31,7 @@ export default async function Accounting({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const tab = sp.tab ?? "journal";
   const groups: [string, [string, string][]][] = [
-    ["عملیات", [["journal", "اسناد"], ["new", "سند جدید"]]],
+    ["عملیات", [["journal", "اسناد"], ["new", "سند جدید"], ["gateway", "تسویه درگاه و مغایرت‌گیری"]]],
     ["تعاریف", [["accounts", "کدینگ حساب‌ها (کل/معین)"], ["details", "حساب‌های تفصیلی"]]],
     ["گزارش‌ها", [["trial", "تراز آزمایشی"], ["ledger", "دفتر کل / معین"], ["detailrep", "گزارش تفصیلی"], ["book", "دفتر روزنامه"], ["pl", "سود و زیان"], ["bs", "ترازنامه"], ["arap", "دریافتنی/پرداختنی"], ["sellers", "حساب فروشندگان"], ["cost", "حسابداری صنعتی"]]],
   ];
@@ -41,6 +42,10 @@ export default async function Accounting({ searchParams }: { searchParams: Promi
   const net = (b: Bal) => (["asset", "expense"].includes(b.type) ? b.debit - b.credit : b.credit - b.debit);
   const sum = (t: string) => leaf.filter((b) => b.type === t).reduce((a, b) => a + net(b), 0);
   const details = await db.select().from(detailAccounts).orderBy(detailAccounts.code);
+  const gatewayRows = await db.execute(sql`select d.id, d.name, coalesce(sum(l.debit - l.credit),0)::bigint amount
+    from journal_lines l join accounts a on a.id = l.account_id join detail_accounts d on d.id = l.detail1_id
+    where a.code = '1101' group by d.id, d.name order by d.name`);
+  const gatewayBalances = (gatewayRows.rows as Record<string, string>[]).map((r) => ({ id: Number(r.id), name: r.name, amount: Number(r.amount) })).filter((r) => r.amount !== 0);
   const q = (extra: Record<string, string>) => new URLSearchParams({ ...(sp.from ? { from: sp.from } : {}), ...(sp.to ? { to: sp.to } : {}), ...extra }).toString();
   const needsRange = ["trial", "ledger", "detailrep", "book", "pl", "bs", "journal", "arap"].includes(tab);
   return (
@@ -56,6 +61,7 @@ export default async function Accounting({ searchParams }: { searchParams: Promi
       {needsRange && <ReportFilter tab={tab} from={sp.from} to={sp.to} extra={{ account: sp.account, detail: sp.detail }} />}
       {tab === "journal" && <JournalList sp={sp} details={details} />}
       {tab === "new" && <Card title="ثبت سند چندآرتیکلی"><JournalForm2 accounts={leaf.map((a) => [a.code, `${a.code} - ${a.name}`])} details={details.filter((d) => d.isActive).map((d) => ({ id: d.id, code: d.code, name: d.name, level: d.level, parentId: d.parentId }))} /></Card>}
+      {tab === "gateway" && <Card><GatewayAccounting gateways={gatewayBalances} expenseAccounts={leaf.filter((a) => a.type === "expense").map((a) => ({ code: a.code, name: a.name }))} /></Card>}
       {tab === "accounts" && <Card><AccountManager rows={bals.map((b) => ({ id: b.id, code: b.code, name: b.name, type: b.type, level: b.level, parentId: b.parent_id, balance: b.debit - b.credit }))} /></Card>}
       {tab === "details" && <Card><DetailManager rows={details.map((d) => ({ id: d.id, code: d.code, name: d.name, level: d.level, parentId: d.parentId, isActive: d.isActive }))} /></Card>}
       {tab === "trial" && <Trial bals={bals} />}

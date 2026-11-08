@@ -219,6 +219,16 @@ export async function ensureExtras() {
   const client = await pool.connect();
   try {
     await client.query("select pg_advisory_lock(99124)");
+    // Forward-only chart upgrades: preserve existing accounts and journals.
+    for (const a of CHART) {
+      let [row] = await db.select().from(accounts).where(eq(accounts.code, a.code));
+      const [parent] = a.parent ? await db.select().from(accounts).where(eq(accounts.code, a.parent)) : [];
+      if (!row) {
+        [row] = await db.insert(accounts).values({ code: a.code, name: a.name, level: a.level, type: a.type, parentId: parent?.id ?? null }).onConflictDoNothing({ target: accounts.code }).returning();
+      } else if (a.code === "1101" && row.name !== a.name) {
+        await db.update(accounts).set({ name: a.name }).where(eq(accounts.id, row.id));
+      }
+    }
     const deps = await db.select().from(ticketDepartments);
     if (!deps.length) {
       await db.insert(ticketDepartments).values([

@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { accounts, categories, detailAccounts, discountCodes, incompleteCarts, journalLines, media, products, productVariants, productPriceHistory, sellers, smsTemplates, smsLogs, ticketDepartments, tickets, users, centralLoyaltyMembers } from "@/db/schema";
 import { requireApi, rateLimit, hashPassword, verifyPassword } from "../auth";
 import { audit } from "../audit";
-import { postJournal } from "../accounting";
+import { ensurePaymentDetail, postJournal } from "../accounting";
 import { HttpError, int, slugify, str } from "../util";
 import { SMS_EVENTS, extractVars, retryLog, sendSms, sendTemplateTo } from "../sms";
 import { analyticsSessionFromCookie } from "../analytics";
@@ -347,6 +347,43 @@ export const extraRoutes: Route[] = [
     await db.update(detailAccounts).set(patch).where(eq(detailAccounts.id, id));
     await audit(db, { userId: u.id, ...m }, "detail_account.update", "detail_account", id, d, patch);
     return { ok: true };
+  } },
+  { method: "POST", pattern: "admin/accounting/gateway-settlement", handler: async (req, _p, m) => {
+    const u = await requireApi("ACCOUNTING_MANAGE"), b = await body(req);
+    const gatewayName = str(b.gatewayName, 120), bankName = str(b.bankName, 120);
+    const gross = int(b.gross, 1, 1_000_000_000_000), fee = int(b.fee ?? 0, 0, 1_000_000_000_000), net = int(b.net, 1, 1_000_000_000_000);
+    if (!gatewayName || !bankName) throw new HttpError(400, "نام درگاه و حساب بانکی الزامی است");
+    if (gross !== fee + net) throw new HttpError(400, "مبلغ ناخالص باید برابر جمع مبلغ واریزی و کارمزد باشد");
+    const date = parseDate(b.date), tracking = str(b.tracking, 120);
+    return db.transaction(async (tx) => {
+      const gateway = await ensurePaymentDetail(tx, "GATEWAY", gatewayName);
+      const bank = await ensurePaymentDetail(tx, "BANK", bankName);
+      const lines = [
+        { code: "1103", debit: net, detail1Id: bank.id, description: `واریز خالص تسویه ${gatewayName}${tracking ? ` · پیگیری ${tracking}` : ""}` },
+        ...(fee ? [{ code: "5203", debit: fee, detail1Id: gateway.id, description: `کارمزد تسویه ${gatewayName}` }] : []),
+        { code: "1101", credit: gross, detail1Id: gateway.id, description: `خروج وجه از درگاه ${gatewayName}` },
+      ];
+      const entry = await postJournal(tx, `تسویه درگاه ${gatewayName}${tracking ? ` · ${tracking}` : ""}`, lines, { type: "gateway_settlement", id: 0 }, u.id, date);
+      await audit(tx, { userId: u.id, ...m }, "accounting.gateway_settlement", "journal", entry?.id ?? null, null, { gatewayName, bankName, gross, fee, net, tracking });
+      return { id: entry?.id };
+    });
+  } },
+  { method: "POST", pattern: "admin/accounting/bank-expense", handler: async (req, _p, m) => {
+    const u = await requireApi("ACCOUNTING_MANAGE"), b = await body(req);
+    const bankName = str(b.bankName, 120), code = str(b.expenseCode, 12), amount = int(b.amount, 1, 1_000_000_000_000);
+    const description = str(b.description, 240);
+    if (!bankName || !description) throw new HttpError(400, "نام بانک و شرح هزینه الزامی است");
+    const [expense] = await db.select().from(accounts).where(eq(accounts.code, code));
+    if (!expense || expense.type !== "expense" || expense.level !== "subsidiary") throw new HttpError(400, "حساب هزینه معتبر نیست");
+    const date = parseDate(b.date), tracking = str(b.tracking, 120);
+    return db.transaction(async (tx) => {
+      const bank = await ensurePaymentDetail(tx, "BANK", bankName);
+      const entry = await postJournal(tx, `پرداخت هزینه از بانک ${bankName}: ${description}${tracking ? ` · ${tracking}` : ""}`,
+        [{ code, debit: amount, description }, { code: "1103", credit: amount, detail1Id: bank.id, description: `پرداخت از بانک ${bankName}` }],
+        { type: "bank_expense", id: 0 }, u.id, date);
+      await audit(tx, { userId: u.id, ...m }, "accounting.bank_expense", "journal", entry?.id ?? null, null, { bankName, code, amount, description, tracking });
+      return { id: entry?.id };
+    });
   } },
   { method: "POST", pattern: "admin/journal2", handler: async (req, _p, m) => {
     const u = await requireApi("ACCOUNTING_MANAGE");

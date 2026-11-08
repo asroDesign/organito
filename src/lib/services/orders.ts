@@ -8,7 +8,7 @@ import {
 } from "@/db/schema";
 import { activeCarriers, activeFestivals, activeVariantDiscount, applyPct, carrierCost, evaluateCode, festivalFor, safeDiscountPercent } from "../marketing";
 import { audit, notify } from "../audit";
-import { postJournal, reverseJournal, type Line } from "../accounting";
+import { ensurePaymentDetail, postJournal, reverseJournal, type Line } from "../accounting";
 import { getSettings } from "../settings";
 import { siteBase } from "../seo";
 import { snapPayCancel } from "../snappay";
@@ -422,7 +422,13 @@ export async function payOrder(ctx: Ctx & { userId: number }, orderId: number, i
       [pay] = await tx.insert(payments).values({ ...base, orderId: o.id, refCode: `${method === "gateway" ? "PG" : "MN"}${Date.now()}`, idempotencyKey: idemKey } as typeof payments.$inferInsert).returning();
     }
     const shipments = await tx.select().from(sellerShipments).where(eq(sellerShipments.orderId, o.id));
-    const lines: Line[] = [{ code: "1101", debit: o.total, description: `دریافت وجه سفارش ${o.number}` },{code:"2103",debit:o.creditAmount,description:"مصرف کارت هدیه یا کیف پول"}];
+    const receiptCode = pay.method === "gateway" ? "1101" : "1103";
+    const receiptDetailId = pay.method === "gateway"
+      ? (await ensurePaymentDetail(tx, "GATEWAY", pay.gateway || settingsNow.paymentGateway || "درگاه پرداخت"))?.id
+      : ["card_to_card", "bank_transfer"].includes(pay.method)
+        ? (await ensurePaymentDetail(tx, "BANK", pay.bankName || "بانک نامشخص"))?.id
+        : null;
+    const lines: Line[] = [{ code: receiptCode, debit: o.total, detail1Id: receiptDetailId, description: `دریافت وجه سفارش ${o.number}` },{code:"2103",debit:o.creditAmount,description:"مصرف کارت هدیه یا کیف پول"}];
     for (const sh of shipments) {
       if (sh.sellerId) {
         const gross = sh.itemsTotal + sh.shippingCost;

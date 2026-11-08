@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { accounts, detailAccounts, journalEntries, journalLines } from "@/db/schema";
 import { HttpError } from "./util";
 import type { DB } from "./types";
@@ -6,7 +7,8 @@ import type { DB } from "./types";
 export const CHART: { code: string; name: string; level: string; type: string; parent?: string }[] = [
   { code: "1", name: "دارایی‌ها", level: "group", type: "asset" },
   { code: "11", name: "دارایی‌های جاری", level: "general", type: "asset", parent: "1" },
-  { code: "1101", name: "بانک و درگاه پرداخت", level: "subsidiary", type: "asset", parent: "11" },
+  { code: "1101", name: "وجوه در راه نزد درگاه پرداخت", level: "subsidiary", type: "asset", parent: "11" },
+  { code: "1103", name: "وجوه نقد نزد بانک", level: "subsidiary", type: "asset", parent: "11" },
   { code: "1102", name: "حساب‌های دریافتنی", level: "subsidiary", type: "asset", parent: "11" },
   { code: "1201", name: "موجودی کالا", level: "subsidiary", type: "asset", parent: "11" },
   { code: "2", name: "بدهی‌ها", level: "group", type: "liability" },
@@ -29,12 +31,28 @@ export const CHART: { code: string; name: string; level: string; type: string; p
   { code: "5101", name: "بهای تمام‌شده کالای فروش‌رفته", level: "subsidiary", type: "expense", parent: "5" },
   { code: "5201", name: "هزینه حمل و گمرک", level: "subsidiary", type: "expense", parent: "5" },
   { code: "5202", name: "هزینه بسته‌بندی سفارش", level: "subsidiary", type: "expense", parent: "5" },
+  { code: "5203", name: "کارمزد بانکی و درگاه پرداخت", level: "subsidiary", type: "expense", parent: "5" },
   { code: "5302", name: "هزینه پورسانت همکاری در فروش", level: "subsidiary", type: "expense", parent: "5" },
   { code: "8101", name: "کالای امانی نزد فروشگاه (انتظامی)", level: "subsidiary", type: "memorandum" },
   { code: "8201", name: "مالکیت دیگران بر کالای امانی (انتظامی)", level: "subsidiary", type: "memorandum" },
 ];
 
 export type Line = { code: string; debit?: number; credit?: number; detail1?: string; description?: string; detail1Id?: number | null; detail2Id?: number | null; detail3Id?: number | null };
+
+export async function ensurePaymentDetail(tx: DB, kind: "BANK" | "GATEWAY", name: string) {
+  const label = name.trim().slice(0, 120);
+  if (!label) throw new HttpError(400, kind === "BANK" ? "بانک را مشخص کنید" : "درگاه پرداخت مشخص نیست");
+  let [root] = await tx.select().from(detailAccounts).where(eq(detailAccounts.code, kind));
+  if (!root) [root] = await tx.insert(detailAccounts).values({ code: kind, name: kind === "BANK" ? "بانک‌ها" : "درگاه‌های پرداخت", level: 1 }).onConflictDoNothing({ target: detailAccounts.code }).returning();
+  if (!root) [root] = await tx.select().from(detailAccounts).where(eq(detailAccounts.code, kind));
+  if (!root) throw new HttpError(500, "گروه تفصیلی بانک یا درگاه ایجاد نشد");
+  const code = `${kind}-${createHash("sha256").update(label.toLocaleLowerCase("fa-IR")).digest("hex").slice(0, 12)}`;
+  let [detail] = await tx.select().from(detailAccounts).where(eq(detailAccounts.code, code));
+  if (!detail) [detail] = await tx.insert(detailAccounts).values({ code, name: label, level: 2, parentId: root.id }).onConflictDoNothing({ target: detailAccounts.code }).returning();
+  if (!detail) [detail] = await tx.select().from(detailAccounts).where(eq(detailAccounts.code, code));
+  if (!detail) throw new HttpError(500, "تفصیلی بانک یا درگاه ایجاد نشد");
+  return detail;
+}
 
 export async function postJournal(tx: DB, description: string, lines: Line[], ref?: { type: string; id: number }, userId?: number | null, entryDate?: Date) {
   const clean = lines.filter((l) => (l.debit ?? 0) > 0 || (l.credit ?? 0) > 0);
