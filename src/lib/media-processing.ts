@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import sharp from "sharp";
 import { newMediaPath, removeMediaFile, writeMediaFile } from "./media-storage";
+import { getSharp } from "./sharp-runtime";
 
 export type ImageCropRatio = "original" | "1:1" | "4:3" | "16:9" | "3:4";
 export type ImageOutputFormat = "webp" | "avif" | "both";
@@ -17,6 +17,7 @@ const RATIOS: Record<Exclude<ImageCropRatio, "original">, number> = { "1:1": 1, 
 const FORMATS = ["jpeg", "png", "webp"] as const;
 
 export async function createImageVariants(mediaId: number, input: Buffer, options: ImageProcessingOptions): Promise<GeneratedMediaVariant[]> {
+  const sharp = await getSharp();
   if (input.length > MAX_INPUT_BYTES) throw new Error("برای جلوگیری از مصرف بیش از حد منابع، پردازش تصویرهای بزرگ‌تر از ۲۰ مگابایت ممکن نیست.");
   const metadata = await sharp(input, { failOn: "error", limitInputPixels: 40_000_000 }).metadata();
   if (!metadata.width || !metadata.height || !FORMATS.includes(metadata.format as typeof FORMATS[number])) throw new Error("فقط تصویر ثابت JPG، PNG و WebP قابل پردازش است.");
@@ -70,6 +71,7 @@ export async function createImageVariants(mediaId: number, input: Buffer, option
 
 /** Compact product-card and detail-gallery derivatives; the uploaded source remains untouched. */
 export async function createProductImageVariants(mediaId: number, input: Buffer): Promise<GeneratedMediaVariant[]> {
+  const sharp = await getSharp();
   const source = sharp(input, { failOn: "error", limitInputPixels: 40_000_000 }).rotate();
   const meta = await source.metadata();
   if (!meta.width || !meta.height || !["jpeg", "png", "webp", "gif"].includes(meta.format ?? "")) throw new Error("فرمت تصویر برای ساخت نسخه‌های نمایشی پشتیبانی نمی‌شود.");

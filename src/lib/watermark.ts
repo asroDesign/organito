@@ -1,9 +1,10 @@
-import sharp, { type Gravity } from "sharp";
+import type { Gravity } from "sharp";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { media } from "@/db/schema";
 import { getSettings } from "./settings";
 import { readMediaFile } from "./media-storage";
+import { getSharp } from "./sharp-runtime";
 
 const positions = new Set<Gravity>(["northwest", "north", "northeast", "west", "center", "east", "southwest", "south", "southeast"]);
 const escapeXml = (s: string) => s.replace(/[<>&'\"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '\"': "&quot;" }[c]!));
@@ -12,6 +13,7 @@ export async function applyUploadWatermark(input: Buffer, mime: string, kind: st
   if (!["image/jpeg", "image/png", "image/webp"].includes(mime) || ["profile", "document"].includes(kind)) return input;
   const s = await getSettings();
   if (!s.watermarkEnabled) return input;
+  const sharp = await getSharp();
   const base = sharp(input, { failOn: "error" }).rotate();
   const info = await base.metadata();
   const width = info.width ?? 1200, overlayWidth = Math.max(90, Math.min(360, Math.round(width * .22)));

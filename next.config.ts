@@ -15,6 +15,12 @@ const nextConfig: NextConfig = {
   // make it watch the user's home directory and fail to resolve the app routes.
   turbopack: { root: process.cwd() },
   experimental: {
+    // Keep production startup and build concurrency bounded on the small VPS.
+    // Pages are loaded when first requested instead of all being retained at boot.
+    cpus: 2,
+    preloadEntriesOnStart: false,
+    // Keep Turbopack's peak working set bounded during production builds (bytes).
+    turbopackMemoryLimit: 2 * 1024 * 1024 * 1024,
     // Turbopack's persistent dev cache can get corrupted (notably on Windows / paths with spaces),
     // after which every compile panics with `PoisonError` in turbopack_ctx.rs. Disabling it keeps dev stable.
     turbopackFileSystemCacheForDev: false,

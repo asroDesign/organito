@@ -15,6 +15,10 @@
     "db:import-legacy-commerce": "node scripts/import-legacy-commerce.mjs",
     "db:cache-legacy-media": "node scripts/cache-legacy-media.mjs"
   },
+  "engines": {
+    "node": ">=20.9.0",
+    "yarn": "1.x"
+  },
   "dependencies": {
     "@ckeditor/ckeditor5-react": "^11.2.0",
     "@types/leaflet": "^1.9.22",

@@ -1,7 +1,6 @@
 import { and, desc, eq, gt, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import sharp from "sharp";
 import { db } from "@/db";
 import {
   media, mediaFolders, mediaVariants, notifications, productImages, productViewLogs, productViewPresence, productPriceHistory, productAlertVerifications, productAlertSubscriptions, productAlertEvents, productAlertDeliveries, ticketDepartments, detailAccounts, products, productVariants, sellerOffers, sellers, supplyRequests, ticketMessages, tickets, users, wallets, auditLogs, blogPosts,
@@ -19,6 +18,7 @@ import { newMediaPath, readMediaFile, removeMediaFile, writeMediaFile } from "..
 import { createProductImageVariants, preferredImageFormats } from "../media-processing";
 import { applyUploadWatermark } from "../watermark";
 import { analyticsSessionFromCookie } from "../analytics";
+import { getSharp } from "../sharp-runtime";
 
 function sniff(buf: Buffer): string | null {
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
@@ -317,6 +317,7 @@ export const publicRoutes: Route[] = [
     try{content=await readMediaFile(pathToRead)}catch{if(pathToRead!==m.storagePath){try{content=await readMediaFile(m.storagePath);contentType=m.mime}catch{throw new HttpError(404,"فایل در دایرکتوری مدیا یافت نشد")}}else if(m.externalUrl&&/^https:\/\//i.test(m.externalUrl))return Response.redirect(m.externalUrl,307);else throw new HttpError(404,"فایل در دایرکتوری مدیا یافت نشد")}
     if (["card", "gallery"].includes(namedVariant ?? "") && pathToRead === m.storagePath && m.mime.startsWith("image/")) {
       try {
+        const sharp = await getSharp();
         const width = namedVariant === "card" ? 480 : 1600;
         content = await sharp(content, { failOn: "error", limitInputPixels: 40_000_000 }).rotate()
           .resize({ width, height: width, fit: namedVariant === "card" ? "cover" : "inside", withoutEnlargement: true })
@@ -330,6 +331,7 @@ export const publicRoutes: Route[] = [
     // the product page's 320/640/960px image slots.
     if (namedVariant !== "original" && pathToRead === m.storagePath && m.mime.startsWith("image/") && [320, 640, 960, 1280, 1600].includes(requestedWidth) && ["image/jpeg", "image/png", "image/webp"].includes(m.mime)) {
       const formats = preferredImageFormats(req.headers.get("accept"));
+      const sharp = await getSharp();
       const format = formats.includes("avif") && sharp.format.avif?.output?.file ? "avif" : formats.includes("webp") ? "webp" : null;
       if (format) {
         try {

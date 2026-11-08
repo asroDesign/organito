@@ -1,5 +1,4 @@
 import { and, eq, lt, ne, notInArray, or, sql } from "drizzle-orm";
-import sharp from "sharp";
 import { db } from "@/db";
 import { media, mediaFolders, mediaVariants } from "@/db/schema";
 import { rateLimit, requireApi } from "../auth";
@@ -8,6 +7,7 @@ import { HttpError, int, slugify, str } from "../util";
 import { body, idParam, type Route } from "./router";
 import { readMediaFile, removeMediaFile } from "../media-storage";
 import { createImageVariants, type ImageCropRatio, type ImageOutputFormat } from "../media-processing";
+import { getSharp } from "../sharp-runtime";
 
 async function folderExists(id: number | null) {
   if (!id) return;
@@ -81,6 +81,7 @@ export const mediaLibraryRoutes: Route[] = [
       const newPaths = new Set(variants.map((variant) => variant.storagePath));
       await Promise.all(previous.filter((variant) => !newPaths.has(variant.storagePath)).map((variant) => removeMediaFile(variant.storagePath)));
       await audit(db, { userId: user.id, ...meta }, "media.process", "media", id, { variants: previous.length }, { variants: variants.length, cropRatio, format, quality }).catch(() => undefined);
+      const sharp = await getSharp();
       return { ok: true, status: "ready", variants: variants.map(({ variant, mime, size, width, height }) => ({ variant, mime, size, width, height })), supportedAvif: Boolean(sharp.format.avif?.output?.file) };
     } catch (error) {
       await Promise.all(variants.map((variant) => removeMediaFile(variant.storagePath)));
