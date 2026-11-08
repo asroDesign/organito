@@ -36,14 +36,16 @@ export default async function ProductPrices({ searchParams }: { searchParams: Pr
   return <>
     <div className="flex flex-wrap items-start justify-between gap-3"><PageHeader title="ویرایش سریع قیمت محصولات" subtitle={`${faNum(total)} محصول و تنوع · قیمت‌ها برای هر ردیف جداگانه ذخیره می‌شوند`} /><BulkPriceAdjustment categories={categories.map(category => ({id:category.id,name:category.name}))}/></div>
     <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs leading-6 text-emerald-900">بهای خرید فقط از رسیدهای انبار و میانگین موزون موجودی خوانده می‌شود و در این صفحه قابل تغییر نیست. قیمت مرجع، بهای خرید نیست. تنوع‌هایی که درصد سود یا تخفیف خودکار دارند از فرم ویرایش محصول مدیریت می‌شوند.</div>
-    <form className="mb-4 flex flex-wrap gap-2" action="/admin/product-prices"><input className="input !w-72" name="q" defaultValue={q} placeholder="جستجوی نام محصول یا SKU" /><input type="hidden" name="page" value="1" /><button className="btn-primary">جستجو</button>{q && <Link className="btn-ghost" href="/admin/product-prices">پاک‌کردن</Link>}</form>
-    <Table head={["محصول / تنوع", "SKU", "ویرایش قیمت‌ها"]} empty={!rows.length}>
+    <form className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap" action="/admin/product-prices"><input className="input w-full sm:!w-72" name="q" defaultValue={q} placeholder="جستجوی نام محصول یا SKU" /><input type="hidden" name="page" value="1" /><div className="flex gap-2"><button className="btn-primary flex-1 sm:flex-none">جستجو</button>{q && <Link className="btn-ghost" href="/admin/product-prices">پاک‌کردن</Link>}</div></form>
+    {!rows.length && <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 lg:hidden">موردی یافت نشد.</div>}
+    <div className="space-y-3 lg:hidden">{rows.map((r) => <article key={`mobile:${r.product_id}:${r.variant_id ?? 0}`} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="mb-4 flex min-w-0 items-center gap-3"><Img id={r.image_id} alt="" className="h-12 w-12 shrink-0 rounded-lg"/><div className="min-w-0"><b className="block break-words text-sm">{r.name_fa}</b>{r.variant_title && <div className="mt-0.5 break-words text-xs text-emerald-700">{r.variant_title}</div>}<span dir="ltr" className="mt-1 block break-all font-mono text-[11px] text-slate-500">{r.sku}</span></div></div><PriceEditor productId={Number(r.product_id)} variantId={r.variant_id === null ? null : Number(r.variant_id)} cost={Number(r.cost_price)} price={Number(r.price)} sale={Number(r.sale_price)} /></article>)}</div>
+    <div className="hidden lg:block"><Table head={["محصول / تنوع", "SKU", "ویرایش قیمت‌ها"]} empty={!rows.length}>
       {rows.map((r) => <tr key={`${r.product_id}:${r.variant_id ?? 0}`} className="align-top hover:bg-slate-50">
         <Td><div className="flex min-w-52 items-center gap-3"><Img id={r.image_id} alt="" className="h-11 w-11 rounded-lg" /><div><b>{r.name_fa}</b>{r.variant_title && <div className="text-xs text-emerald-700">{r.variant_title}</div>}</div></div></Td>
         <Td><span dir="ltr" className="font-mono text-xs">{r.sku}</span></Td>
         <Td><PriceEditor productId={Number(r.product_id)} variantId={r.variant_id === null ? null : Number(r.variant_id)} cost={Number(r.cost_price)} price={Number(r.price)} sale={Number(r.sale_price)} /></Td>
       </tr>)}
-    </Table>
+    </Table></div>
     <div className="mt-4"><Pagination page={page} pageSize={pageSize} total={total} /></div>
   </>;
 }

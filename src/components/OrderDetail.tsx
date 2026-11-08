@@ -63,8 +63,8 @@ export async function OrderDetail({ id, user, view }: { id: number; user: Sessio
       </>} />
       {view !== "admin" && o.fulfillmentType !== "pickup" && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium leading-6 text-amber-950">{SHIPPING_POLICY_TEXT}</p>}
       {o.fulfillmentType === "pickup" && <Card title="دریافت حضوری" className="border-amber-200 bg-amber-50/60"><div className="grid gap-3 sm:grid-cols-2"><div><div className="text-xs text-slate-500">مرکز دریافت</div><b>{o.pickupCenterName}</b><div className="text-sm text-slate-700">{o.address.city}، {o.address.address}</div>{pickupCenter?.latitude && pickupCenter.longitude && <a className="mt-1 inline-block text-xs font-bold text-amber-800 underline" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${pickupCenter.latitude}&mlon=${pickupCenter.longitude}#map=16/${pickupCenter.latitude}/${pickupCenter.longitude}`}>موقعیت مرکز روی نقشه</a>}</div><div><div className="text-xs text-slate-500">زمان مراجعه</div><b>{o.pickupDate ? jdate(new Date(`${o.pickupDate}T12:00:00+03:30`)) : "—"} · ساعت {o.pickupTime ?? "—"}</b><div className="mt-2 text-xs text-slate-500">کد تحویل را هنگام مراجعه اعلام کنید</div><div className="font-mono text-2xl font-black tracking-[0.3em]">{o.paymentStatus === "paid" ? o.pickupCode ?? "—" : "پس از پرداخت نمایش داده می‌شود"}</div><div className="mt-1 text-xs text-amber-900">وضعیت: {o.pickupStatus === "completed" ? "تحویل‌شده" : o.pickupStatus === "ready" ? "آماده تحویل" : "در انتظار آماده‌سازی"}</div></div></div></Card>}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid min-w-0 gap-4 sm:gap-6 lg:grid-cols-3">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           {shipments.map(({ sh, s }) => {
             const its = items.filter((i) => i.shipmentId === sh.id);
             return (
@@ -72,9 +72,10 @@ export async function OrderDetail({ id, user, view }: { id: number; user: Sessio
                 action={o.fulfillmentType === "pickup" ? null : view === "seller" ? <ShipmentActions id={sh.id} status={sh.status} base="/api/seller/shipments" carriers={carrierList} defaultCarrierId={sh.carrierId} /> : canManageShip ? <ShipmentActions id={sh.id} status={sh.status} base="/api/admin/shipments" allowDeliver carriers={carrierList} defaultCarrierId={sh.carrierId} /> : null}>
                 {view !== "customer" && o.paymentStatus === "paid" && <div className="mb-3"><IssuePanel shipmentId={sh.id} packageCount={sh.packageCount} issue={issueFor(sh.id)} canIssue={view === "seller" ? true : canIssueStaff && sh.sellerId === null} /></div>}
                 {o.fulfillmentType !== "pickup" && <div className="mb-4"><ShipmentTimeline sh={sh} trackingUrl={sh.carrierId ? cmap.get(sh.carrierId)?.trackingUrl : null} /></div>}
-                <table className="w-full text-sm"><tbody className="divide-y">
-                  {its.map((i) => <tr key={i.id}><td className="py-2">{i.title}</td><td className="py-2 text-slate-500">{toman(i.unitPrice)} × {faNum(i.qty)}</td><td className="py-2 text-left font-bold">{toman(i.lineTotal)}</td></tr>)}
-                </tbody></table>
+                <div className="space-y-2 sm:hidden">{its.map((i) => <div key={i.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs"><b className="min-w-0 break-words">{i.title}</b><b className="row-span-2 whitespace-nowrap text-left">{toman(i.lineTotal)}</b><span className="text-slate-500">{toman(i.unitPrice)} × {faNum(i.qty)}</span></div>)}</div>
+                <div className="hidden overflow-x-auto sm:block"><table className="w-full min-w-[420px] text-sm"><tbody className="divide-y">
+                  {its.map((i) => <tr key={i.id}><td className="py-2 break-words">{i.title}</td><td className="whitespace-nowrap py-2 text-slate-500">{toman(i.unitPrice)} × {faNum(i.qty)}</td><td className="whitespace-nowrap py-2 text-left font-bold">{toman(i.lineTotal)}</td></tr>)}
+                </tbody></table></div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {(o.paymentStatus === "paid" || view === "admin") && sh.status !== "cancelled" && <a href={`/print/invoice/${sh.id}`} target="_blank" className="btn-sm">🧾 {sh.sellerId ? "فاکتور نیابتی" : "فاکتور فروش"}</a>}
                   {view !== "customer" && o.fulfillmentType !== "pickup" && sh.status !== "cancelled" && <a href={`/print/label/${sh.id}`} target="_blank" className="btn-sm">🏷️ چاپ لیبل پستی</a>}
@@ -96,7 +97,7 @@ export async function OrderDetail({ id, user, view }: { id: number; user: Sessio
           </Card>
           {trail.length > 0 && <Card title="Audit Trail"><ul className="space-y-1 text-xs">{trail.map((a) => <li key={a.id} className="flex justify-between gap-2 rounded bg-slate-50 px-2 py-1"><span dir="ltr">{a.action}</span><span className="truncate text-slate-500" dir="ltr">{JSON.stringify(a.newValue)?.slice(0, 80)}</span><span className="text-slate-400">{jdate(a.createdAt, true)}</span></li>)}</ul></Card>}
         </div>
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {view !== "seller" ? (
             <Card title="فاکتور">
               <KV k="جمع اقلام" v={toman(o.itemsSubtotal)} /><KV k="ارسال فروشندگان" v={toman(o.sellerShippingTotal)} /><KV k="ارسال انبار مرکزی" v={toman(o.centralShipping)} />

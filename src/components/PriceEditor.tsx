@@ -68,8 +68,8 @@ export function PriceEditor({ productId, variantId, cost, price, sale }: { produ
     return () => window.clearTimeout(timer);
   }, [values, saved, save]);
 
-  return <div className="min-w-[470px]">
-    <div className="grid grid-cols-3 items-end gap-2">
+  return <div className="min-w-0">
+    <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
       {(["cost", "price", "sale"] as const).map((key) => <label className="flex flex-col gap-1 text-[10px] text-slate-500" key={key}><span>{key === "cost" ? "بهای خرید انبار · فقط‌خواندنی" : key === "price" ? "قیمت فروش" : "قیمت مرجع قبل تخفیف"}</span><input ref={(element) => { inputs.current[key] = element; }} className="input !h-9 !px-2 text-xs read-only:bg-slate-100 read-only:text-slate-500" type="text" inputMode="numeric" dir="ltr" minLength={0} value={grouped(values[key])} readOnly={key === "cost"} onChange={(e) => changeValue(key, e.currentTarget)} /></label>)}
     </div>
     <p aria-live="polite" className={`mt-1 text-[10px] ${status === "error" ? "text-rose-600" : status === "saved" ? "text-emerald-700" : "text-amber-700"}`}>
