@@ -28,7 +28,7 @@ export function GatewayAccounting({ gateways, expenseAccounts }: { gateways: Gat
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
       <h3 className="font-bold text-amber-950">وجوه باقی‌مانده نزد درگاه‌ها</h3>
       <p className="mt-1 text-xs text-amber-900">مانده از گردش حساب ۱۱۰۱ محاسبه می‌شود و هر بار ثبت تسویه، از ماندهٔ همان درگاه کم می‌شود.</p>
-      {gateways.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{gateways.map((g) => <div key={g.id} className="rounded-lg bg-white p-3"><div className="text-sm text-slate-600">{g.name}</div><div className="mt-1 font-extrabold">{toman(g.amount)}</div><div className="text-xs text-slate-500">{faNum(g.amount)} ریال/تومان بر اساس تنظیم واحد پول</div></div>)}</div> : <p className="mt-3 text-sm text-slate-500">هنوز دریافتی درگاهی ثبت نشده است.</p>}
+      {gateways.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{gateways.map((g) => <div key={g.id} className="rounded-lg bg-white p-3"><div className="text-sm text-slate-600">{g.name}</div><div className="mt-1 font-extrabold">{toman(g.amount)}</div></div>)}</div> : <p className="mt-3 text-sm text-slate-500">هنوز دریافتی درگاهی ثبت نشده است.</p>}
     </div>
     <section className="rounded-xl border p-4">
       <h3 className="font-bold">ثبت تسویه درگاه و مغایرت‌گیری</h3>
