@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { and, desc, eq, gte, inArray, isNotNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, detailAccounts, journalEntries, journalLines, payments } from "@/db/schema";
+import { accounts, detailAccounts, journalEntries, journalLines, payments, posTerminals } from "@/db/schema";
 import { requirePage } from "@/lib/auth";
 import { Card, PageHeader, StatusBadge, Table, Td, KV } from "@/components/ui";
 import { ActionButton } from "@/components/client";
@@ -62,6 +62,9 @@ export default async function Accounting({ searchParams }: { searchParams: Promi
     from journal_lines l join accounts a on a.id = l.account_id join detail_accounts d on d.id = l.detail1_id
     where a.code = '1101' group by d.id, d.name order by d.name`);
   const gatewayBalances = (gatewayRows.rows as Record<string, string>[]).map((r) => ({ id: Number(r.id), name: r.name, amount: Number(r.amount) })).filter((r) => r.amount !== 0);
+  const centralTerminals = await db.select({ id: posTerminals.id, name: posTerminals.name, settlementMode: posTerminals.settlementMode, clearingDetailId: posTerminals.clearingDetailId }).from(posTerminals).where(isNull(posTerminals.sellerId));
+  const outstandingDetailIds = new Set(gatewayBalances.map((row) => row.id));
+  for (const terminal of centralTerminals) if (terminal.settlementMode === "clearing" || (terminal.clearingDetailId && outstandingDetailIds.has(terminal.clearingDetailId))) gatewayOptions.set(`pos:${terminal.id}`, `کارتخوان · ${terminal.name}`);
   const q = (extra: Record<string, string>) => new URLSearchParams({ ...(sp.from ? { from: sp.from } : {}), ...(sp.to ? { to: sp.to } : {}), ...extra }).toString();
   const needsRange = ["trial", "ledger", "detailrep", "book", "pl", "bs", "journal", "arap"].includes(tab);
   return (

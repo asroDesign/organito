@@ -556,7 +556,7 @@ export const sellerOffers = pgTable("seller_offers", {
 }, (t) => [uniqueIndex("offer_product_seller").on(t.productId, t.sellerId)]);
 
 export const posTerminals = pgTable("pos_terminals", {
-  id: serial("id").primaryKey(), sellerId: integer("seller_id"), name: text("name").notNull(), bankName: text("bank_name"), terminalCode: text("terminal_code"), enabled: boolean("enabled").notNull().default(true), createdAt: created(), updatedAt: updated(),
+  id: serial("id").primaryKey(), sellerId: integer("seller_id"), name: text("name").notNull(), bankName: text("bank_name"), terminalCode: text("terminal_code"), enabled: boolean("enabled").notNull().default(true), settlementMode: text("settlement_mode").notNull().default("clearing"), settlementAccountId: integer("settlement_account_id"), clearingDetailId: integer("clearing_detail_id"), createdAt: created(), updatedAt: updated(),
 }, (t) => [index("pos_terminal_seller_enabled").on(t.sellerId, t.enabled)]);
 
 export const centralPosSales = pgTable("central_pos_sales", {

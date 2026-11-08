@@ -9,6 +9,7 @@ import { HeroEditor } from "@/components/HeroEditor";
 import PosTerminalManager from "@/components/PosTerminalManager";
 import { ProductTypeManager } from "@/components/ProductTypeManager";
 import { StorefrontMessagesSettings } from "@/components/StorefrontMessagesSettings";
+import { listCashAccounts } from "@/lib/accounting";
 
 export default async function SettingsPage() {
   await requirePage({ perm: "SETTINGS_MANAGE" });
@@ -20,6 +21,7 @@ export default async function SettingsPage() {
       : [];
   const selectedIds = [...new Set(popups.flatMap((popup) => popup.productIds ?? []))];
   const selectedProducts = selectedIds.length ? await db.select({ id: products.id, name: products.nameFa, sku: products.sku, imageId: products.mainImageId }).from(products).where(inArray(products.id, selectedIds)) : [];
+  const paymentAccounts = await listCashAccounts(db);
   return (
     <>
       <PageHeader title="تنظیمات کلان" subtitle="تمام تغییرات در Audit Log ثبت می‌شوند" />
@@ -33,7 +35,7 @@ export default async function SettingsPage() {
         <p className="mt-3 text-xs leading-6 text-slate-500">در حالت تک‌فروشنده، فهرست و مقایسه فروشندگان، تعداد فروشنده روی کارت‌ها، بخش تولیدکنندگان و لینک «تولیدکننده شوید» پنهان می‌شود و در صفحه محصول فقط یک گزینه خرید (موجودی فروشگاه یا بهترین پیشنهاد) با نام فروشگاه نمایش داده می‌شود. پنل و سفارش‌های فروشندگان فعلی حفظ می‌شود.</p>
       </Card>
       <Card title="هیرو صفحه اصلی (تصویر / GIF / ویدیو)" className="mb-6"><HeroEditor initial={{ heroMediaId: s.heroMediaId, heroType: s.heroType, heroTitle: s.heroTitle, heroSubtitle: s.heroSubtitle }} /></Card>
-      <Card title="کارتخوان‌های فروش حضوری" className="mb-6"><p className="text-xs leading-6 text-slate-500">کارتخوان‌های فعال این فهرست هنگام ثبت فروش حضوری انبار مرکزی انتخاب می‌شوند.</p><PosTerminalManager listUrl="/api/admin/settings/pos-terminals" manageUrl="/api/admin/settings/pos-terminals" /></Card>
+      <Card title="کارتخوان‌های فروش حضوری" className="mb-6"><p className="text-xs leading-6 text-slate-500">کارتخوان‌های فعال این فهرست هنگام ثبت فروش حضوری انبار مرکزی انتخاب می‌شوند. برای هر دستگاه، واریز مستقیم به بانک یا ثبت موقت در وجوه در راه را تعیین کنید.</p><PosTerminalManager listUrl="/api/admin/settings/pos-terminals" manageUrl="/api/admin/settings/pos-terminals" paymentAccounts={paymentAccounts} /></Card>
       <Card title="پاپ‌آپ پیشنهاد ویژه و نوار اعلان" className="mb-6"><StorefrontMessagesSettings initial={{ announcementEnabled: Number(s.announcementEnabled), announcementText: s.announcementText, announcementHref: s.announcementHref, announcementTheme: s.announcementTheme, specialPopups: popups }} initialProducts={selectedProducts}/></Card>
       <Card title="تنظیمات عمومی">
         <JsonForm url="/api/admin/settings" submit="ذخیره تنظیمات" resetOnDone={false} fields={[

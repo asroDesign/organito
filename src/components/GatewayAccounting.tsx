@@ -29,13 +29,13 @@ export function GatewayAccounting({ gateways, gatewayOptions, expenseAccounts, p
   const field = "input mt-1";
   return <div className="space-y-6">
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-      <h3 className="font-bold text-amber-950">وجوه باقی‌مانده نزد درگاه‌ها</h3>
+      <h3 className="font-bold text-amber-950">وجوه باقی‌مانده نزد درگاه‌ها و کارتخوان‌ها</h3>
       <p className="mt-1 text-xs text-amber-900">مانده از گردش حساب ۱۱۰۱ محاسبه می‌شود و هر بار ثبت تسویه، از ماندهٔ همان درگاه کم می‌شود.</p>
       {gateways.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{gateways.map((g) => <div key={g.id} className="rounded-lg bg-white p-3"><div className="text-sm text-slate-600">{g.name}</div><div className="mt-1 font-extrabold">{toman(g.amount)}</div></div>)}</div> : <p className="mt-3 text-sm text-slate-500">هنوز دریافتی درگاهی ثبت نشده است.</p>}
     </div>
     <section className="rounded-xl border p-4">
-      <h3 className="font-bold">ثبت تسویه درگاه و مغایرت‌گیری</h3>
-      <p className="mt-1 text-xs text-slate-500">مبلغ ناخالص درگاه با کارمزد و مبلغ خالص واریزی تطبیق داده می‌شود. سند: بدهکار وجوه نقد نزد بانک + کارمزد، بستانکار وجوه در راه.</p>
+      <h3 className="font-bold">ثبت تسویه درگاه / کارتخوان و مغایرت‌گیری</h3>
+      <p className="mt-1 text-xs text-slate-500">مبلغ ناخالص درگاه یا کارتخوان با کارمزد و مبلغ خالص واریزی تطبیق داده می‌شود. سند: بدهکار حساب مقصد + کارمزد، بستانکار وجوه در راه.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="text-sm">درگاه<select className={field} value={settle.gatewayName} onChange={(e) => setSettle({ ...settle, gatewayName: e.target.value })}><option value="">انتخاب درگاه</option>{gatewayOptions.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
         <label className="text-sm">حساب مقصد<select className={field} value={settle.paymentAccountId} onChange={(e) => setSettle({ ...settle, paymentAccountId: e.target.value })}><option value="">انتخاب حساب بانک / صندوق</option>{paymentAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name} ({paymentTypeName[a.cashAccountType ?? ""] ?? "حساب"})</option>)}</select></label>

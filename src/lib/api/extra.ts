@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, categories, detailAccounts, discountCodes, incompleteCarts, journalEntries, journalLines, media, products, productVariants, productPriceHistory, sellers, smsTemplates, smsLogs, ticketDepartments, tickets, users, centralLoyaltyMembers } from "@/db/schema";
+import { accounts, categories, detailAccounts, discountCodes, incompleteCarts, journalEntries, journalLines, media, products, productVariants, productPriceHistory, sellers, smsTemplates, smsLogs, ticketDepartments, tickets, users, centralLoyaltyMembers, posTerminals } from "@/db/schema";
 import { requireApi, rateLimit, hashPassword, verifyPassword } from "../auth";
 import { audit } from "../audit";
 import { ensurePaymentDetail, listCashAccounts, postJournal, requireCashAccount } from "../accounting";
@@ -364,15 +364,30 @@ export const extraRoutes: Route[] = [
     if (gross !== fee + net) throw new HttpError(400, "مبلغ ناخالص باید برابر جمع مبلغ واریزی و کارمزد باشد");
     const date = parseDate(b.date), tracking = str(b.tracking, 120);
     return db.transaction(async (tx) => {
-      const gateway = await ensurePaymentDetail(tx, "GATEWAY", gatewayName);
+      let gatewayDetailId: number, gatewayLabel = gatewayName;
+      if (gatewayName.startsWith("pos:")) {
+        const terminalId = int(gatewayName.slice(4), 1);
+        const [terminal] = await tx.select().from(posTerminals).where(and(eq(posTerminals.id, terminalId), isNull(posTerminals.sellerId))).for("update");
+        if (!terminal || (terminal.settlementMode !== "clearing" && !terminal.clearingDetailId)) throw new HttpError(400, "کارتخوان برای ثبت در وجوه در راه تنظیم نشده است");
+        let detailId = terminal.clearingDetailId;
+        if (!detailId) {
+          const detail = await ensurePaymentDetail(tx, "GATEWAY", `کارتخوان فروش حضوری #${terminal.id}`);
+          detailId = detail.id;
+          await tx.update(posTerminals).set({ clearingDetailId: detailId, updatedAt: new Date() }).where(eq(posTerminals.id, terminal.id));
+        }
+        gatewayDetailId = detailId;
+        gatewayLabel = `کارتخوان · ${terminal.name}`;
+      } else {
+        gatewayDetailId = (await ensurePaymentDetail(tx, "GATEWAY", gatewayName)).id;
+      }
       const bank = await requireCashAccount(tx, paymentAccountId);
       const lines = [
-        { code: bank.code, debit: net, description: `واریز خالص تسویه ${gatewayName}${tracking ? ` · پیگیری ${tracking}` : ""}` },
-        ...(fee ? [{ code: "5203", debit: fee, detail1Id: gateway.id, description: `کارمزد تسویه ${gatewayName}` }] : []),
-        { code: "1101", credit: gross, detail1Id: gateway.id, description: `خروج وجه از درگاه ${gatewayName}` },
+        { code: bank.code, debit: net, description: `واریز خالص تسویه ${gatewayLabel}${tracking ? ` · پیگیری ${tracking}` : ""}` },
+        ...(fee ? [{ code: "5203", debit: fee, detail1Id: gatewayDetailId, description: `کارمزد تسویه ${gatewayLabel}` }] : []),
+        { code: "1101", credit: gross, detail1Id: gatewayDetailId, description: `خروج وجه از ${gatewayLabel}` },
       ];
-      const entry = await postJournal(tx, `تسویه درگاه ${gatewayName}${tracking ? ` · ${tracking}` : ""}`, lines, { type: "gateway_settlement", id: 0 }, u.id, date);
-      await audit(tx, { userId: u.id, ...m }, "accounting.gateway_settlement", "journal", entry?.id ?? null, null, { gatewayName, paymentAccountId, gross, fee, net, tracking });
+      const entry = await postJournal(tx, `تسویه ${gatewayLabel}${tracking ? ` · ${tracking}` : ""}`, lines, { type: "gateway_settlement", id: 0 }, u.id, date);
+      await audit(tx, { userId: u.id, ...m }, "accounting.gateway_settlement", "journal", entry?.id ?? null, null, { gatewayName: gatewayLabel, paymentAccountId, gross, fee, net, tracking });
       return { id: entry?.id };
     });
   } },
