@@ -791,11 +791,43 @@ export const orderCostEntries = pgTable("order_cost_entries", {
   supplierName: text("supplier_name"),
   invoiceNumber: text("invoice_number"),
   settlement: text("settlement").notNull().default("payable"), // paid | payable
+  paymentLocation: text("payment_location"),
   estimatedAmount: money("estimated_amount").notNull().default(0),
   journalEntryId: integer("journal_entry_id"),
   userId: integer("user_id"),
   createdAt: created(),
 }, (t) => [index("order_cost_entries_order_idx").on(t.orderId, t.createdAt), index("order_cost_entries_item_idx").on(t.orderItemId)]);
+
+/** Material recipe for a centrally sold product or a specific sellable variant. Quantities use the component's inventory unit. */
+export const inventoryProductConsumables = pgTable("inventory_product_consumables", {
+  id: serial("id").primaryKey(),
+  productId: integer("product_id").notNull(),
+  variantId: integer("variant_id"),
+  materialProductId: integer("material_product_id").notNull(),
+  materialVariantId: integer("material_variant_id"),
+  quantityPerItem: integer("quantity_per_item").notNull(),
+  createdAt: created(),
+  updatedAt: updated(),
+}, (t) => [index("inventory_product_consumables_product_idx").on(t.productId, t.variantId)]);
+
+/** Actual component consumption linked to a central order line; incomplete recipe quantities remain editable by staff. */
+export const orderConsumptions = pgTable("order_consumptions", {
+  id: serial("id").primaryKey(),
+  orderId: integer("order_id").notNull(),
+  orderItemId: integer("order_item_id").notNull(),
+  productId: integer("product_id").notNull(),
+  variantId: integer("variant_id"),
+  requiredQty: integer("required_qty").notNull(),
+  consumedQty: integer("consumed_qty").notNull().default(0),
+  unitCost: bigint("unit_cost", { mode: "number" }).notNull().default(0),
+  source: text("source").notNull().default("inventory"),
+  settlement: text("settlement"),
+  paymentLocation: text("payment_location"),
+  supplierName: text("supplier_name"),
+  invoiceNumber: text("invoice_number"),
+  createdAt: created(),
+  updatedAt: updated(),
+}, (t) => [index("order_consumptions_order_idx").on(t.orderId, t.orderItemId)]);
 
 export const sellerShipments = pgTable("seller_shipments", {
   id: serial("id").primaryKey(),

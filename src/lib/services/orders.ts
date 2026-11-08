@@ -2,9 +2,9 @@ import { quoteCredit,reserveCredit,restoreCredit } from "../credit";
 import { and, eq, inArray, isNull, sql, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  orders, orderItems, sellerShipments, orderHistory, payments, products, productVariants, sellerOffers, sellers,
+  orders, orderItems, sellerShipments, orderHistory, payments, products, productVariants, sellerOffers, sellers, journalEntries,
   stockMovements, orderCostEntries, wallets, walletTransactions, users, discountCodes, discountUsages, carriers, referralAwards, incompleteCarts, loyaltyPointEntries, analyticsEvents, type Address,
-  affiliateProfiles, affiliateProgramSettings, pickupCenters,
+  affiliateProfiles, affiliateProgramSettings, pickupCenters, inventoryProductConsumables, orderConsumptions, inventoryConsignmentLots,
 } from "@/db/schema";
 import { activeCarriers, activeFestivals, activeVariantDiscount, applyPct, carrierCost, evaluateCode, festivalFor, safeDiscountPercent } from "../marketing";
 import { audit, notify } from "../audit";
@@ -356,6 +356,42 @@ export type PayInfo = {
   paidAt?: Date; note?: string; receiptMediaId?: number | null; details?: Record<string, string>; existingPaymentId?: number;
 };
 
+async function consumeRecipeMaterials(tx: DB, orderId: number, orderNumber: string, userId: number) {
+  const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  let consumedCost = 0;
+  for (const item of items) {
+    if (item.offerId || item.sellerId) continue;
+    let recipe = item.variantId
+      ? await tx.select().from(inventoryProductConsumables).where(and(eq(inventoryProductConsumables.productId, item.productId), eq(inventoryProductConsumables.variantId, item.variantId)))
+      : [];
+    if (!recipe.length) recipe = await tx.select().from(inventoryProductConsumables).where(and(eq(inventoryProductConsumables.productId, item.productId), isNull(inventoryProductConsumables.variantId)));
+    for (const component of recipe) {
+      const requiredQty = component.quantityPerItem * item.qty;
+      if (!Number.isSafeInteger(requiredQty) || requiredQty <= 0) continue;
+      const [product] = await tx.select().from(products).where(eq(products.id, component.materialProductId)).for("update");
+      if (!product) continue;
+      let onHand = product.onHand, reserved = product.reserved, unitCost = Number(product.avgCost ?? 0);
+      if (component.materialVariantId) {
+        const [variant] = await tx.select().from(productVariants).where(and(eq(productVariants.id, component.materialVariantId), eq(productVariants.productId, product.id))).for("update");
+        if (!variant) continue;
+        onHand = variant.onHand; reserved = variant.reserved; unitCost = Number(variant.costPrice ?? product.avgCost ?? 0);
+      }
+      const [consigned] = await tx.select({ quantity: sql<number>`coalesce(sum(${inventoryConsignmentLots.remainingQty}),0)::int` }).from(inventoryConsignmentLots)
+        .where(component.materialVariantId ? and(eq(inventoryConsignmentLots.productId, product.id), eq(inventoryConsignmentLots.variantId, component.materialVariantId), sql`${inventoryConsignmentLots.warehouseId} is null`) : and(eq(inventoryConsignmentLots.productId, product.id), isNull(inventoryConsignmentLots.variantId), sql`${inventoryConsignmentLots.warehouseId} is null`));
+      const available = Math.max(0, onHand - reserved - Number(consigned?.quantity ?? 0));
+      const consumedQty = Math.min(requiredQty, available);
+      if (consumedQty > 0) {
+        if (component.materialVariantId) await tx.update(productVariants).set({ onHand: sql`${productVariants.onHand} - ${consumedQty}` }).where(and(eq(productVariants.id, component.materialVariantId), sql`${productVariants.onHand} - ${productVariants.reserved} >= ${consumedQty}`));
+        else await tx.update(products).set({ onHand: sql`${products.onHand} - ${consumedQty}` }).where(and(eq(products.id, product.id), sql`${products.onHand} - ${products.reserved} >= ${consumedQty}`));
+        await tx.insert(stockMovements).values({ productId: product.id, variantId: component.materialVariantId, type: "component_out", qty: -consumedQty, unitCost, refType: "order", refId: orderId, note: `مصرف خودکار مواد برای سفارش ${orderNumber} · ${item.title}`, userId });
+        consumedCost += consumedQty * unitCost;
+      }
+      await tx.insert(orderConsumptions).values({ orderId, orderItemId: item.id, productId: product.id, variantId: component.materialVariantId, requiredQty, consumedQty, unitCost });
+    }
+  }
+  if (consumedCost > 0) await postJournal(tx, `مصرف مواد اولیه سفارش ${orderNumber}`, [{ code: "5101", debit: consumedCost }, { code: "1201", credit: consumedCost }], { type: "order_component_consumption", id: orderId }, userId);
+}
+
 export async function payOrder(ctx: Ctx & { userId: number }, orderId: number, idemKey: string, asStaff = false, info?: PayInfo) {
   const out = await db.transaction(async (tx) => {
     const [dup] = await tx.select().from(payments).where(eq(payments.idempotencyKey, idemKey));
@@ -405,6 +441,7 @@ export async function payOrder(ctx: Ctx & { userId: number }, orderId: number, i
     if (o.discount > 0) lines.push({ code: "5301", debit: o.discount, description: `تخفیف سفارش ${o.number}${o.discountCode ? ` (کد ${o.discountCode})` : ""}` });
     const entry = await postJournal(tx, `فروش سفارش ${o.number}`, lines, { type: "order", id: o.id }, ctx.userId);
     const [upd] = await tx.update(orders).set({ status: "paid", paymentStatus: "paid", paymentEntryId: entry?.id ?? null, updatedAt: new Date() }).where(eq(orders.id, o.id)).returning();
+    await consumeRecipeMaterials(tx, o.id, o.number, ctx.userId);
     if (o.analyticsSessionId) await tx.insert(analyticsEvents).values({ eventId: `purchase-order-${o.id}`, sessionId: o.analyticsSessionId, eventType: "purchase", pageKey: "cart", source: o.attribution?.source || "direct", medium: o.attribution?.utmMedium ?? null, campaign: o.attribution?.utmCampaign ?? null }).onConflictDoNothing({ target: analyticsEvents.eventId });
     if (o.recoveryCartId) await tx.update(incompleteCarts).set({ status: "completed", updatedAt: new Date() }).where(eq(incompleteCarts.id, o.recoveryCartId));
     const METHOD_FA: Record<string, string> = { gateway: "درگاه اینترنتی", card_to_card: "کارت به کارت", bank_transfer: "حواله بانکی", cash: "نقدی", pos: "کارتخوان" };
@@ -559,6 +596,7 @@ async function deductStock(tx: DB, ctx: Ctx, shipmentId: number, orderId: number
   let cogs = 0;
   for (const it of items) {
     let saleUnitCost = it.unitCost;
+    let stockMovementUnitCost = saleUnitCost;
     if (it.offerId) {
       const r = await tx.update(sellerOffers).set({ stock: sql`${sellerOffers.stock} - ${it.qty}`, reserved: sql`${sellerOffers.reserved} - ${it.qty}`, updatedAt: new Date() })
         .where(and(eq(sellerOffers.id, it.offerId), sql`${sellerOffers.reserved} >= ${it.qty}`, sql`${sellerOffers.stock} >= ${it.qty}`)).returning({ id: sellerOffers.id });
@@ -613,11 +651,14 @@ async function deductStock(tx: DB, ctx: Ctx, shipmentId: number, orderId: number
       const actualCost = purchasedQty ? Math.round(purchasedAmount * actualQty / purchasedQty) : 0;
       const estimatedUnitCost = Number(purchasedQty ? it.unitCost ?? saleUnitCost ?? 0 : saleUnitCost ?? it.unitCost ?? 0);
       const ownedCost = actualCost + estimatedUnitCost * Math.max(0, ownedQty - actualQty);
+      const materialRows = await tx.select({ quantity: orderConsumptions.consumedQty, unitCost: orderConsumptions.unitCost }).from(orderConsumptions).where(eq(orderConsumptions.orderItemId, it.id));
+      const materialCost = materialRows.reduce((sum, row) => sum + row.quantity * row.unitCost, 0);
       cogs += ownedCost;
-      saleUnitCost = Math.round((ownedCost + consignedCost) / it.qty);
+      stockMovementUnitCost = Math.round((ownedCost + consignedCost) / it.qty);
+      saleUnitCost = Math.round((ownedCost + consignedCost + materialCost) / it.qty);
       await tx.update(orderItems).set({ unitCost: saleUnitCost }).where(eq(orderItems.id, it.id));
     }
-    await tx.insert(stockMovements).values({ productId: it.productId, variantId: it.variantId, offerId: it.offerId, type: "sale_out", qty: -it.qty, unitCost: saleUnitCost, refType: "order", refId: orderId, userId: ctx.userId });
+    await tx.insert(stockMovements).values({ productId: it.productId, variantId: it.variantId, offerId: it.offerId, type: "sale_out", qty: -it.qty, unitCost: stockMovementUnitCost, refType: "order", refId: orderId, userId: ctx.userId });
   }
   if (cogs > 0) await postJournal(tx, `بهای تمام‌شده سفارش ${orderNumber}`, [{ code: "5101", debit: cogs }, { code: "1201", credit: cogs }], { type: "order", id: orderId }, ctx.userId);
 }
@@ -727,6 +768,18 @@ export async function cancelOrder(ctx: Ctx & { userId: number }, orderId: number
       else if (it.variantId) await tx.update(productVariants).set({ reserved: sql`greatest(${productVariants.reserved} - ${it.qty}, 0)` }).where(eq(productVariants.id, it.variantId));
       else await tx.update(products).set({ reserved: sql`greatest(${products.reserved} - ${it.qty}, 0)` }).where(eq(products.id, it.productId));
       await tx.insert(stockMovements).values({ productId: it.productId, variantId: it.variantId, offerId: it.offerId, type: "release", qty: it.qty, refType: "order", refId: o.id, userId: ctx.userId, note: "لغو سفارش" });
+    }
+    if (o.paymentStatus === "paid") {
+      const components = await tx.select().from(orderConsumptions).where(eq(orderConsumptions.orderId, o.id)).for("update");
+      for (const component of components) {
+        if (!component.consumedQty || component.source === "purchase") continue;
+        if (component.variantId) await tx.update(productVariants).set({ onHand: sql`${productVariants.onHand} + ${component.consumedQty}` }).where(eq(productVariants.id, component.variantId));
+        else await tx.update(products).set({ onHand: sql`${products.onHand} + ${component.consumedQty}` }).where(eq(products.id, component.productId));
+        await tx.insert(stockMovements).values({ productId: component.productId, variantId: component.variantId, type: "component_return", qty: component.consumedQty, unitCost: component.unitCost, refType: "order", refId: o.id, note: `بازگشت مواد مصرفی بابت لغو سفارش ${o.number}`, userId: ctx.userId });
+        await tx.update(orderConsumptions).set({ consumedQty: 0, updatedAt: new Date() }).where(eq(orderConsumptions.id, component.id));
+      }
+      const componentEntries = await tx.select({ id: journalEntries.id }).from(journalEntries).where(and(eq(journalEntries.refType, "order_component_consumption"), eq(journalEntries.refId, o.id), eq(journalEntries.status, "posted"))).for("update");
+      for (const entry of componentEntries) await reverseJournal(tx, entry.id, `لغو سفارش ${o.number}`, ctx.userId);
     }
     if (o.paymentStatus === "paid") {
       await reverseAffiliateEarnings(tx, o.id, ctx.userId);

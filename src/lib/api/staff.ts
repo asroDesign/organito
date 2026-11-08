@@ -1,7 +1,7 @@
 import { createInventoryDocument } from "../services/inventory-documents";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, inventoryParties, inventorySupplierPayments, journalLines, orderItems, orderCostEntries, orders, payments, centralPosSales, centralPosItems, sellerPosSales, sellers, settings, smsTemplates, tickets, users, sellerShipments, sellerPosItems, ticketMessages, ticketDepartments, notifications, inventoryWarehouses, inventoryWarehouseStock, productVariants, products, sellerOffers, stockMovements } from "@/db/schema";
+import { accounts, inventoryParties, inventorySupplierPayments, inventoryProductConsumables, orderConsumptions, inventoryConsignmentLots, journalLines, orderItems, orderCostEntries, orders, payments, centralPosSales, centralPosItems, sellerPosSales, sellers, settings, smsTemplates, tickets, users, sellerShipments, sellerPosItems, ticketMessages, ticketDepartments, notifications, inventoryWarehouses, inventoryWarehouseStock, productVariants, products, sellerOffers, stockMovements } from "@/db/schema";
 import { requireApi, rateLimit, hashPassword } from "../auth";
 import { audit } from "../audit";
 import { postJournal, reverseJournal } from "../accounting";
@@ -25,6 +25,44 @@ async function requireSeller() {
 }
 
 export const staffRoutes: Route[] = [
+  { method: "GET", pattern: "admin/inventory/consumables", handler: async () => {
+    await requireApi("INVENTORY_MANAGE");
+    const [productRows, variantRows, recipes] = await Promise.all([
+      db.select({ id: products.id, name: products.nameFa, sku: products.sku, unit: products.inventoryBaseUnit }).from(products).where(sql`${products.source} = 'central' and ${products.status} <> 'deleted'`).orderBy(products.nameFa),
+      db.select({ id: productVariants.id, productId: productVariants.productId, title: productVariants.title, unit: productVariants.inventoryUnit }).from(productVariants).innerJoin(products, eq(products.id, productVariants.productId)).where(sql`${products.source} = 'central' and ${products.status} <> 'deleted' and ${productVariants.deletedAt} is null`).orderBy(products.nameFa, productVariants.title),
+      db.select().from(inventoryProductConsumables).orderBy(inventoryProductConsumables.id),
+    ]);
+    return { products: productRows.map((product) => ({ ...product, variants: variantRows.filter((variant) => variant.productId === product.id) })), recipes };
+  } },
+  { method: "PUT", pattern: "admin/inventory/consumables/:productId", handler: async (req, p, meta) => {
+    const user = await requireApi("INVENTORY_MANAGE"), productId = idParam(p.productId), b = await body(req);
+    const variantId = b.variantId ? int(b.variantId, 1) : null;
+    const components = Array.isArray(b.components) ? b.components.slice(0, 40).map((row) => ({ productId: int(row.productId, 1), variantId: row.variantId ? int(row.variantId, 1) : null, quantityPerItem: int(row.quantityPerItem, 1, 1_000_000) })) : [];
+    if (!Array.isArray(b.components) || b.components.length > 40) throw new HttpError(400, "حداکثر ۴۰ قلم مصرفی برای هر کالا قابل ثبت است");
+    const keys = components.map((row) => `${row.productId}:${row.variantId ?? 0}`);
+    if (new Set(keys).size !== keys.length) throw new HttpError(400, "اقلام تکراری را حذف کنید");
+    await db.transaction(async (tx) => {
+      const [finished] = await tx.select({ id: products.id }).from(products).where(and(eq(products.id, productId), sql`${products.source} = 'central' and ${products.status} <> 'deleted'`));
+      if (!finished) throw new HttpError(404, "کالای تولیدشده پیدا نشد");
+      if (variantId) {
+        const [variant] = await tx.select({ id: productVariants.id }).from(productVariants).where(and(eq(productVariants.id, variantId), eq(productVariants.productId, productId), isNull(productVariants.deletedAt)));
+        if (!variant) throw new HttpError(400, "تنوع کالای تولیدشده معتبر نیست");
+      }
+      for (const component of components) {
+        if (component.productId === productId && component.variantId === variantId) throw new HttpError(400, "کالا نمی‌تواند مصرف‌کنندهٔ خودش باشد");
+        const [material] = await tx.select({ id: products.id }).from(products).where(and(eq(products.id, component.productId), sql`${products.source} = 'central' and ${products.status} <> 'deleted'`));
+        if (!material) throw new HttpError(400, "یکی از اقلام مصرفی در انبار مرکزی معتبر نیست");
+        if (component.variantId) {
+          const [variant] = await tx.select({ id: productVariants.id }).from(productVariants).where(and(eq(productVariants.id, component.variantId), eq(productVariants.productId, component.productId), isNull(productVariants.deletedAt)));
+          if (!variant) throw new HttpError(400, "تنوع یکی از اقلام مصرفی معتبر نیست");
+        }
+      }
+      await tx.delete(inventoryProductConsumables).where(and(eq(inventoryProductConsumables.productId, productId), variantId ? eq(inventoryProductConsumables.variantId, variantId) : isNull(inventoryProductConsumables.variantId)));
+      if (components.length) await tx.insert(inventoryProductConsumables).values(components.map((row) => ({ productId, variantId, materialProductId: row.productId, materialVariantId: row.variantId, quantityPerItem: row.quantityPerItem })));
+      await audit(tx, { userId: user.id, ...meta }, "inventory.consumables.update", "product", productId, null, { variantId, components });
+    });
+    return { ok: true };
+  } },
   { method: "GET", pattern: "admin/order-details/:kind/:id", handler: async (_req, p) => {
     await requireApi("ORDERS_VIEW");
     const id = idParam(p.id), kind = str(p.kind, 20);
@@ -33,11 +71,22 @@ export const staffRoutes: Route[] = [
       if (!order) throw new HttpError(404, "سفارش پیدا نشد");
       const [[customer], items, paymentRows] = await Promise.all([
         db.select({ name: users.name, phone: users.phone }).from(users).innerJoin(orders, eq(orders.customerId, users.id)).where(eq(orders.id, id)),
-        db.select({ id: orderItems.id, title: orderItems.title, quantity: orderItems.qty, unitPrice: orderItems.unitPrice, lineTotal: orderItems.lineTotal, unitCost: orderItems.unitCost, productId: orderItems.productId, variantId: orderItems.variantId, offerId: orderItems.offerId }).from(orderItems).where(eq(orderItems.orderId, id)),
+        db.select({ id: orderItems.id, title: orderItems.title, quantity: orderItems.qty, unitPrice: orderItems.unitPrice, lineTotal: orderItems.lineTotal, unitCost: orderItems.unitCost, productId: orderItems.productId, variantId: orderItems.variantId, offerId: orderItems.offerId, sellerId: orderItems.sellerId }).from(orderItems).where(eq(orderItems.orderId, id)),
         db.select({ method: payments.method, status: payments.status, amount: payments.amount, refCode: payments.refCode, gateway: payments.gateway, paidAt: payments.paidAt, trackingCode: payments.trackingCode, receiptMediaId: payments.receiptMediaId }).from(payments).where(eq(payments.orderId, id)).orderBy(payments.id),
       ]);
-      const costs = await db.select().from(orderCostEntries).where(eq(orderCostEntries.orderId, id)).orderBy(orderCostEntries.createdAt);
-      return { kind, order, customer: customer ?? null, items, payments: paymentRows, costs: costs.map((cost) => ({ ...cost, itemTitle: items.find((item) => item.id === cost.orderItemId)?.title ?? null })) };
+      const [costs, consumptionsRaw, variantOptions, productOptions, consignedRows] = await Promise.all([
+        db.select().from(orderCostEntries).where(eq(orderCostEntries.orderId, id)).orderBy(orderCostEntries.createdAt),
+        db.select({ row: orderConsumptions, productName: products.nameFa, variantTitle: productVariants.title, unit: sql<string>`coalesce(${productVariants.inventoryUnit}, ${products.inventoryBaseUnit})` }).from(orderConsumptions).innerJoin(products, eq(products.id, orderConsumptions.productId)).leftJoin(productVariants, eq(productVariants.id, orderConsumptions.variantId)).where(eq(orderConsumptions.orderId, id)).orderBy(orderConsumptions.id),
+        db.select({ productId: productVariants.productId, variantId: productVariants.id, productName: products.nameFa, title: productVariants.title, unit: productVariants.inventoryUnit, onHand: productVariants.onHand, reserved: productVariants.reserved, unitCost: sql<number>`coalesce(${productVariants.costPrice}, ${products.avgCost}, 0)::bigint` }).from(productVariants).innerJoin(products, eq(products.id, productVariants.productId)).where(sql`${products.source} = 'central' and ${products.status} <> 'deleted' and ${productVariants.deletedAt} is null`),
+        db.select({ productId: products.id, productName: products.nameFa, unit: products.inventoryBaseUnit, onHand: products.onHand, reserved: products.reserved, unitCost: sql<number>`coalesce(${products.avgCost}, 0)::bigint` }).from(products).where(sql`${products.source} = 'central' and ${products.status} <> 'deleted' and not exists (select 1 from product_variants v where v.product_id = ${products.id} and v.deleted_at is null)`),
+        db.select({ productId: inventoryConsignmentLots.productId, variantId: inventoryConsignmentLots.variantId, quantity: sql<number>`sum(${inventoryConsignmentLots.remainingQty})::int` }).from(inventoryConsignmentLots).where(sql`${inventoryConsignmentLots.remainingQty} > 0 and ${inventoryConsignmentLots.warehouseId} is null`).groupBy(inventoryConsignmentLots.productId, inventoryConsignmentLots.variantId),
+      ]);
+      const consignedByKey = new Map(consignedRows.map((row) => [`${row.productId}:${row.variantId ?? 0}`, row.quantity]));
+      const consumableOptions = [
+        ...variantOptions.map((row) => ({ productId: row.productId, variantId: row.variantId, label: `${row.productName} · ${row.title}`, unit: row.unit, available: Math.max(0, row.onHand - row.reserved - (consignedByKey.get(`${row.productId}:${row.variantId}`) ?? 0)), unitCost: Number(row.unitCost) })),
+        ...productOptions.map((row) => ({ productId: row.productId, variantId: null, label: row.productName, unit: row.unit, available: Math.max(0, row.onHand - row.reserved - (consignedByKey.get(`${row.productId}:0`) ?? 0)), unitCost: Number(row.unitCost) })),
+      ].sort((a, b) => a.label.localeCompare(b.label, "fa"));
+      return { kind, order, customer: customer ?? null, items, payments: paymentRows, consumableOptions, consumptions: consumptionsRaw.map(({ row, productName, variantTitle, unit }) => ({ ...row, productName, variantTitle, unit })), costs: costs.map((cost) => ({ ...cost, itemTitle: items.find((item) => item.id === cost.orderItemId)?.title ?? null })) };
     }
     if (kind === "central") {
       const [sale] = await db.select().from(centralPosSales).where(eq(centralPosSales.id, id));
@@ -61,7 +110,8 @@ export const staffRoutes: Route[] = [
     const kind = str(b.kind, 20), settlement = str(b.settlement, 20);
     if (!(["purchase", "packaging", "shipping"].includes(kind)) || !(["paid", "payable"].includes(settlement))) throw new HttpError(400, "نوع هزینه یا وضعیت پرداخت معتبر نیست");
     const amount = int(b.amount, 1, 10_000_000_000);
-    const supplierName = str(b.supplierName, 120), invoiceNumber = str(b.invoiceNumber, 80), note = str(b.note, 500);
+    const supplierName = str(b.supplierName, 120), invoiceNumber = str(b.invoiceNumber, 80), note = str(b.note, 500), paymentLocation = str(b.paymentLocation, 120);
+    if (settlement === "paid" && !paymentLocation) throw new HttpError(400, "بانک یا صندوق پرداخت را وارد کنید");
     const result = await db.transaction(async (tx) => {
       const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
       if (!order) throw new HttpError(404, "سفارش پیدا نشد");
@@ -111,7 +161,7 @@ export const staffRoutes: Route[] = [
           }
           await tx.insert(stockMovements).values({ productId: item.productId, variantId: item.variantId, type: "backorder_receive", qty: receiveQuantity, unitCost, refType: "order", refId: id, note: `خرید پس از سفارش ${order.number}${invoiceNumber ? ` · فاکتور ${invoiceNumber}` : ""}`, userId: user.id });
         }
-        const purchaseEntry = await postJournal(tx, `خرید پس از سفارش ${order.number} · ${item.title}${supplierName ? ` · ${supplierName}` : ""}${invoiceNumber ? ` · فاکتور ${invoiceNumber}` : ""}`, [{ code: "1201", debit: total }, { code: creditCode, credit: total }], { type: "order_procurement", id }, user.id);
+        const purchaseEntry = await postJournal(tx, `خرید پس از سفارش ${order.number} · ${item.title}${supplierName ? ` · ${supplierName}` : ""}${invoiceNumber ? ` · فاکتور ${invoiceNumber}` : ""}${settlement === "paid" ? ` · پرداخت از ${paymentLocation}` : ""}`, [{ code: "1201", debit: total }, { code: creditCode, credit: total, description: settlement === "paid" ? `پرداخت از ${paymentLocation}` : "ثبت حساب پرداختنی" }], { type: "order_procurement", id }, user.id);
         journalEntryId = purchaseEntry?.id ?? null;
         if (shippedQuantity && estimatedAmount !== unitCost * shippedQuantity) {
           const delta = unitCost * shippedQuantity - estimatedAmount;
@@ -123,14 +173,111 @@ export const staffRoutes: Route[] = [
         }
       } else {
         const accountCode = kind === "packaging" ? "5202" : "5201";
-        const entry = await postJournal(tx, `${kind === "packaging" ? "هزینه بسته‌بندی" : "هزینه ارسال سایت"} سفارش ${order.number}${note ? ` · ${note}` : ""}`, [{ code: accountCode, debit: amount }, { code: creditCode, credit: amount }], { type: "order_fulfillment_cost", id }, user.id);
+        const entry = await postJournal(tx, `${kind === "packaging" ? "هزینه بسته‌بندی" : "هزینه ارسال سایت"} سفارش ${order.number}${settlement === "paid" ? ` · پرداخت از ${paymentLocation}` : ""}${note ? ` · ${note}` : ""}`, [{ code: accountCode, debit: amount }, { code: creditCode, credit: amount, description: settlement === "paid" ? `پرداخت از ${paymentLocation}` : "ثبت حساب پرداختنی" }], { type: "order_fulfillment_cost", id }, user.id);
         journalEntryId = entry?.id ?? null;
       }
-      const [entry] = await tx.insert(orderCostEntries).values({ orderId: id, orderItemId: itemId, kind, quantity, amount: kind === "purchase" ? quantity * (unitCost ?? 0) : amount, unitCost, supplierName: supplierName || null, invoiceNumber: invoiceNumber || null, settlement, estimatedAmount, journalEntryId, userId: user.id }).returning();
+      const [entry] = await tx.insert(orderCostEntries).values({ orderId: id, orderItemId: itemId, kind, quantity, amount: kind === "purchase" ? quantity * (unitCost ?? 0) : amount, unitCost, supplierName: supplierName || null, invoiceNumber: invoiceNumber || null, settlement, paymentLocation: settlement === "paid" ? paymentLocation : null, estimatedAmount, journalEntryId, userId: user.id }).returning();
       await audit(tx, { userId: user.id, ...meta }, "order.cost.create", "order", id, null, entry);
       return entry;
     });
     return { ok: true, entry: result };
+  } },
+  { method: "PUT", pattern: "admin/orders/:id/consumptions", handler: async (req, p, meta) => {
+    const user = await requireApi("ORDERS_MANAGE"), id = idParam(p.id), b = await body(req);
+    if (!Array.isArray(b.components) || b.components.length > 200) throw new HttpError(400, "فهرست مواد مصرفی نامعتبر است");
+    const input = b.components.map((row) => ({ id: row.id ? int(row.id, 1) : null, orderItemId: int(row.orderItemId, 1), productId: int(row.productId, 1), variantId: row.variantId ? int(row.variantId, 1) : null, quantity: int(row.quantity, 0, 1_000_000), source: row.source === "purchase" ? "purchase" : "inventory", unitCost: int(row.unitCost ?? 0, 0, 10_000_000_000), settlement: String(row.settlement ?? "payable"), paymentLocation: str(row.paymentLocation, 120), supplierName: str(row.supplierName, 120), invoiceNumber: str(row.invoiceNumber, 80) }));
+    if (new Set(input.filter((row) => row.id).map((row) => row.id)).size !== input.filter((row) => row.id).length) throw new HttpError(400, "یک قلم مصرفی دوبار ارسال شده است");
+    const result = await db.transaction(async (tx) => {
+      const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
+      if (!order || order.paymentStatus !== "paid" || !["paid", "processing"].includes(order.status)) throw new HttpError(409, "مصرف مواد فقط برای سفارش پرداخت‌شده و در حال آماده‌سازی قابل ویرایش است");
+      const shipments = await tx.select({ status: sellerShipments.status }).from(sellerShipments).where(eq(sellerShipments.orderId, id));
+      if (shipments.some((shipment) => ["shipped", "delivered", "returned", "cancelled"].includes(shipment.status))) throw new HttpError(409, "پس از ارسال سفارش، مصرف انبار قابل تغییر نیست");
+      const currentRows = await tx.select().from(orderConsumptions).where(eq(orderConsumptions.orderId, id)).for("update");
+      const currentById = new Map(currentRows.map((row) => [row.id, row]));
+      const seen = new Set<number>();
+      const moveStock = async (productId: number, variantId: number | null, delta: number, direction: "out" | "return", referenceItemId: number, oldCost = 0) => {
+        if (!delta) return oldCost;
+        const [product] = await tx.select().from(products).where(and(eq(products.id, productId), sql`${products.source} = 'central' and ${products.status} <> 'deleted'`)).for("update");
+        if (!product) throw new HttpError(400, "کالای مصرفی در انبار مرکزی یافت نشد");
+        let cost = oldCost;
+        if (variantId) {
+          const [variant] = await tx.select().from(productVariants).where(and(eq(productVariants.id, variantId), eq(productVariants.productId, productId), isNull(productVariants.deletedAt))).for("update");
+          if (!variant) throw new HttpError(400, "تنوع کالای مصرفی در انبار یافت نشد");
+          cost = direction === "out" ? Number(variant.costPrice ?? product.avgCost ?? 0) : oldCost;
+          if (direction === "out") {
+            const [lots] = await tx.select({ quantity: sql<number>`coalesce(sum(${inventoryConsignmentLots.remainingQty}),0)::int` }).from(inventoryConsignmentLots).where(and(eq(inventoryConsignmentLots.productId, productId), eq(inventoryConsignmentLots.variantId, variantId), sql`${inventoryConsignmentLots.warehouseId} is null`));
+            const available = variant.onHand - variant.reserved - Number(lots?.quantity ?? 0);
+            if (delta > available) throw new HttpError(409, `موجودی آزادِ متعلق به فروشگاه برای ${product.nameFa} کافی نیست`);
+            await tx.update(productVariants).set({ onHand: sql`${productVariants.onHand} - ${delta}` }).where(and(eq(productVariants.id, variantId), sql`${productVariants.onHand} - ${productVariants.reserved} >= ${delta}`));
+          } else await tx.update(productVariants).set({ onHand: sql`${productVariants.onHand} + ${delta}` }).where(eq(productVariants.id, variantId));
+        } else {
+          cost = direction === "out" ? Number(product.avgCost ?? 0) : oldCost;
+          if (direction === "out") {
+            const [lots] = await tx.select({ quantity: sql<number>`coalesce(sum(${inventoryConsignmentLots.remainingQty}),0)::int` }).from(inventoryConsignmentLots).where(and(eq(inventoryConsignmentLots.productId, productId), isNull(inventoryConsignmentLots.variantId), sql`${inventoryConsignmentLots.warehouseId} is null`));
+            const available = product.onHand - product.reserved - Number(lots?.quantity ?? 0);
+            if (delta > available) throw new HttpError(409, `موجودی آزادِ متعلق به فروشگاه برای ${product.nameFa} کافی نیست`);
+            await tx.update(products).set({ onHand: sql`${products.onHand} - ${delta}` }).where(and(eq(products.id, productId), sql`${products.onHand} - ${products.reserved} >= ${delta}`));
+          } else await tx.update(products).set({ onHand: sql`${products.onHand} + ${delta}` }).where(eq(products.id, productId));
+        }
+        await tx.insert(stockMovements).values({ productId, variantId, type: direction === "out" ? "component_out" : "component_return", qty: direction === "out" ? -delta : delta, unitCost: cost, refType: "order", refId: id, note: `مصرف مواد سفارش ${order.number} · قلم ${referenceItemId}`, userId: user.id });
+        return cost;
+      };
+      const updateExisting = async (old: typeof orderConsumptions.$inferSelect, quantity: number) => {
+        const delta = quantity - old.consumedQty;
+        if (delta > 0) {
+          const currentCost = await moveStock(old.productId, old.variantId, delta, "out", old.orderItemId);
+          const unitCost = quantity ? Math.round((old.consumedQty * old.unitCost + delta * currentCost) / quantity) : old.unitCost;
+          await tx.update(orderConsumptions).set({ consumedQty: quantity, unitCost, updatedAt: new Date() }).where(eq(orderConsumptions.id, old.id));
+          if (delta * currentCost > 0) await postJournal(tx, `اصلاح مصرف مواد سفارش ${order.number}`, [{ code: "5101", debit: delta * currentCost }, { code: "1201", credit: delta * currentCost }], { type: "order_component_consumption", id }, user.id);
+        } else if (delta < 0) {
+          await moveStock(old.productId, old.variantId, -delta, "return", old.orderItemId, old.unitCost);
+          await tx.update(orderConsumptions).set({ consumedQty: quantity, updatedAt: new Date() }).where(eq(orderConsumptions.id, old.id));
+          const returnedCost = -delta * old.unitCost;
+          if (returnedCost > 0) await postJournal(tx, `برگشت مصرف مواد سفارش ${order.number}`, [{ code: "1201", debit: returnedCost }, { code: "5101", credit: returnedCost }], { type: "order_component_consumption", id }, user.id);
+        }
+      };
+      for (const row of input) {
+        const [item] = await tx.select().from(orderItems).where(and(eq(orderItems.id, row.orderItemId), eq(orderItems.orderId, id))).for("update");
+        if (!item || item.offerId || item.sellerId) throw new HttpError(400, "مواد مصرفی فقط برای اقلام فروش انبار مرکزی ثبت می‌شوند");
+        if (row.id) {
+          const old = currentById.get(row.id);
+          if (!old || old.orderItemId !== row.orderItemId || old.productId !== row.productId || old.variantId !== row.variantId || old.source !== row.source) throw new HttpError(400, "قلم مصرفی با این سفارش مطابقت ندارد");
+          seen.add(old.id);
+          if (old.source === "purchase") {
+            if (row.quantity !== old.consumedQty) throw new HttpError(409, "خرید مستقیم ثبت‌شده از انبار قابل تغییر نیست؛ هزینهٔ جدید را جداگانه ثبت کنید");
+            continue;
+          }
+          if (row.quantity === 0) {
+            await updateExisting(old, 0);
+            await tx.delete(orderConsumptions).where(eq(orderConsumptions.id, old.id));
+          } else await updateExisting(old, row.quantity);
+        } else if (row.quantity > 0) {
+          const duplicate = currentRows.some((old) => old.orderItemId === row.orderItemId && old.productId === row.productId && old.variantId === row.variantId && old.source === row.source && !input.some((candidate) => candidate.id === old.id && candidate.quantity === 0));
+          if (duplicate) throw new HttpError(409, "این قلم مصرفی قبلاً برای سفارش ثبت شده است؛ مقدار همان ردیف را ویرایش کنید");
+          let unitCost = row.unitCost;
+          if (row.source === "inventory") unitCost = await moveStock(row.productId, row.variantId, row.quantity, "out", row.orderItemId);
+          else {
+            if (!unitCost || !["paid", "payable"].includes(row.settlement)) throw new HttpError(400, "قیمت خرید و وضعیت پرداخت را وارد کنید");
+            if (row.settlement === "paid" && !row.paymentLocation) throw new HttpError(400, "بانک یا صندوق پرداخت را وارد کنید");
+            const total = row.quantity * unitCost;
+            if (!Number.isSafeInteger(total) || total > 10_000_000_000) throw new HttpError(400, "جمع خرید مواد از حد مجاز بیشتر است");
+            const creditCode = row.settlement === "paid" ? "1101" : "2104";
+            await postJournal(tx, `خرید مستقیم مواد سفارش ${order.number}${row.supplierName ? ` · ${row.supplierName}` : ""}${row.invoiceNumber ? ` · فاکتور ${row.invoiceNumber}` : ""}${row.paymentLocation ? ` · پرداخت از ${row.paymentLocation}` : ""}`, [{ code: "5101", debit: total }, { code: creditCode, credit: total, description: row.settlement === "paid" ? `پرداخت از ${row.paymentLocation}` : "ثبت حساب پرداختنی" }], { type: "order_component_purchase", id }, user.id);
+          }
+          const [inserted] = await tx.insert(orderConsumptions).values({ orderId: id, orderItemId: row.orderItemId, productId: row.productId, variantId: row.variantId, requiredQty: row.quantity, consumedQty: row.quantity, unitCost, source: row.source, settlement: row.source === "purchase" ? row.settlement : null, paymentLocation: row.source === "purchase" && row.settlement === "paid" ? row.paymentLocation : null, supplierName: row.source === "purchase" ? row.supplierName || null : null, invoiceNumber: row.source === "purchase" ? row.invoiceNumber || null : null }).returning();
+          currentRows.push(inserted); seen.add(inserted.id);
+          if (row.source === "inventory" && row.quantity * unitCost > 0) await postJournal(tx, `مصرف مواد دستی سفارش ${order.number}`, [{ code: "5101", debit: row.quantity * unitCost }, { code: "1201", credit: row.quantity * unitCost }], { type: "order_component_consumption", id }, user.id);
+        }
+      }
+      for (const old of currentRows) if (!seen.has(old.id) && !input.some((row) => row.id === old.id)) {
+        if (old.source === "purchase") continue;
+        await updateExisting(old, 0);
+        await tx.delete(orderConsumptions).where(eq(orderConsumptions.id, old.id));
+      }
+      await audit(tx, { userId: user.id, ...meta }, "order.consumptions.update", "order", id, null, input);
+      return tx.select().from(orderConsumptions).where(eq(orderConsumptions.orderId, id)).orderBy(orderConsumptions.id);
+    });
+    return { ok: true, consumptions: result };
   } },
   { method: "GET", pattern: "admin/settings/storefront-products", handler: async (req) => {
     await requireApi("SETTINGS_MANAGE");
