@@ -90,6 +90,7 @@ export const DEFAULT_SETTINGS = {
   smsUsername: "",
   smsPassword: "",
   smsirParameterMap: "",
+  orderAdminPhone: "",
   inventoryPolicy: "reserve_on_order",
   supplyDefaultMargin: 15,
   supplyShippingCost: 90000,

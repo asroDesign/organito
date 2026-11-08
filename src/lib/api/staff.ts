@@ -408,7 +408,11 @@ export const staffRoutes: Route[] = [
       if (k === "smsProvider" && !["kavenegar", "smsir", "ghasedak", "melipayamak", "mediana", "ippanel"].includes(str(b[k], 20))) throw new HttpError(400, "سرویس پیامک نامعتبر است");
       if (k === "appearanceMode" && !["light", "dark", "system"].includes(str(b[k], 12))) throw new HttpError(400, "حالت ظاهری نامعتبر است");
       if (k === "appearancePalette" && !["sunshine", "forest", "ocean"].includes(str(b[k], 20))) throw new HttpError(400, "رنگ سازمانی نامعتبر است");
-      if (k === "productTypes") {
+      if (k === "orderAdminPhone") {
+        const phone = str(b[k], 24).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/\D/g, "");
+        if (phone && !/^09\d{9}$/.test(phone)) throw new HttpError(400, "شماره موبایل مدیر باید با قالب 09xxxxxxxxx وارد شود");
+        v = phone;
+      } else if (k === "productTypes") {
         if (!Array.isArray(b[k])) throw new HttpError(400, "فهرست نوع محصولات نامعتبر است");
         v = (b[k] as Record<string, unknown>[]).map((x) => ({ name: str(x.name, 80), parameters: Array.isArray(x.parameters) ? [...new Set(x.parameters.map((p) => str(p, 80)).filter(Boolean))].slice(0, 40) : [] })).filter((x) => x.name).slice(0, 80);
         if (new Set((v as {name:string}[]).map((x) => x.name)).size !== (v as {name:string}[]).length) throw new HttpError(400, "نام نوع محصول تکراری است");

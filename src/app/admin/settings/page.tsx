@@ -47,6 +47,7 @@ export default async function SettingsPage() {
           { name: "organicBadgeLabel", label: "عنوان نشان تأیید اصالت محصول", half: true, defaultValue: s.organicBadgeLabel },
           { name: "releasePolicy", label: "سیاست آزادسازی وجه", type: "select", half: true, defaultValue: s.releasePolicy, options: [["on_customer_confirm", "پس از تأیید تحویل"], ["on_delivery", "پس از ثبت تحویل"]] },
           { name: "supportPhone", label: "تلفن پشتیبانی", half: true, defaultValue: s.supportPhone },
+          { name: "orderAdminPhone", label: "شماره موبایل مدیر برای پیامک سفارش پرداخت‌شده", half: true, defaultValue: s.orderAdminPhone, placeholder: "0912xxxxxxx" },
           { name: "supportEmail", label: "ایمیل پشتیبانی", half: true, defaultValue: s.supportEmail },
           { name: "supportHours", label: "ساعات پاسخگویی", half: true, defaultValue: s.supportHours },
           { name: "freeShippingOver", label: "ارسال رایگان از مبلغ (نمایشی)", type: "number", half: true, defaultValue: s.freeShippingOver },

@@ -438,9 +438,11 @@ export async function payOrder(ctx: Ctx & { userId: number }, orderId: number, i
   });
   if (out.order) {
     const [u] = await db.select().from(users).where(eq(users.id, out.order.customerId));
+    const smsSettings = await getSettings();
     if (u) {
       void sendSms("order_created", u.phone, { name: u.name, order: out.order.number, shop: "" });
       void sendSms("payment_success", u.phone, { order: out.order.number, amount: out.order.total });
+      if (/^09\d{9}$/.test(smsSettings.orderAdminPhone)) void sendSms("admin_new_order", smsSettings.orderAdminPhone, { order: out.order.number, name: u.name, phone: u.phone, amount: out.order.total });
     }
   }
   return out;
