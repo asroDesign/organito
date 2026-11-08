@@ -78,7 +78,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Search
     ...recentSellerSales.map(({ sale: o, shop }) => ({ id: `seller-${o.id}`, number: o.number, createdAt: o.createdAt, total: o.total, status: o.status, href: `/admin/pos/invoice/${o.id}?seller=1`, kind: shop ?? "فروشنده" })),
   ].sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime()).slice(0,7);
   return (
-    <main className="space-y-6">
+    <main className="min-w-0 space-y-6">
       {sp.denied && <div className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">شما مجوز دسترسی به آن بخش را ندارید.</div>}
       <PageHeader title="داشبورد مدیریت" subtitle={`خوش آمدید ${u.name}؛ نمای زنده فروشگاه برای ${jdate(new Date(), true)}`} actions={<Link href="/admin/orders" className="btn-primary"><ShoppingBag className="size-4"/>مدیریت سفارش‌ها</Link>} />
       <section className="overflow-hidden rounded-3xl bg-gradient-to-l from-emerald-950 via-emerald-900 to-teal-800 p-5 text-white shadow-lg md:p-7">
