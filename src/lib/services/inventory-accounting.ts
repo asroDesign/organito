@@ -4,9 +4,9 @@ import { postJournal } from "../accounting";
 import type { DB } from "../types";
 import { HttpError } from "../util";
 
-export async function ensureInventoryPartyDetail(tx: DB, partyId: number) {
+export async function ensureInventoryPartyDetail(tx: DB, partyId: number, allowDisabled = false) {
   const [party] = await tx.select().from(inventoryParties).where(eq(inventoryParties.id, partyId)).for("update");
-  if (!party || !party.enabled) throw new HttpError(400, "تولیدکننده یا صاحب کالا معتبر/فعال نیست");
+  if (!party || (!party.enabled && !allowDisabled)) throw new HttpError(400, "تولیدکننده یا صاحب کالا معتبر/فعال نیست");
   if (party.detailAccountId) {
     const [detail] = await tx.select().from(detailAccounts).where(eq(detailAccounts.id, party.detailAccountId));
     if (detail) return detail;

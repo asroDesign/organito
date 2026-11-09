@@ -304,13 +304,14 @@ export const staffRoutes: Route[] = [
     const knownSellerIds=new Set(knownLocations.map(row=>row.sellerId));
     const missingLocations=approvedSellers.filter(seller=>!knownSellerIds.has(seller.id));
     if(missingLocations.length)await db.insert(inventoryWarehouses).values(missingLocations.map(seller=>({name:`انبار تأمین‌کننده · ${seller.shopName}`,code:`SUP-${seller.id}`,address:seller.city,sellerId:seller.id,enabled:true,isDefault:false}))).onConflictDoNothing();
-    const [warehouses, stock, productRows, variantRows, parties, offers] = await Promise.all([
+    const [warehouses, stock, productRows, variantRows, parties, offers, consignmentStock] = await Promise.all([
       db.select().from(inventoryWarehouses).orderBy(inventoryWarehouses.isDefault, inventoryWarehouses.name),
       db.select().from(inventoryWarehouseStock),
       db.select({ product: products }).from(products).where(sql`${products.source} = 'central' and ${products.status} <> 'deleted'`).orderBy(products.nameFa),
       db.select({ variant: productVariants, productName: products.nameFa, baseUnit: products.inventoryBaseUnit, avgCost: products.avgCost }).from(productVariants).innerJoin(products, eq(products.id, productVariants.productId)).where(sql`${products.source} = 'central' and ${products.status} <> 'deleted'`).orderBy(products.nameFa, productVariants.title),
-      db.select({ id: inventoryParties.id, name: inventoryParties.name }).from(inventoryParties).where(eq(inventoryParties.enabled, true)).orderBy(inventoryParties.name),
+      db.select({ id: inventoryParties.id, name: inventoryParties.name, enabled: inventoryParties.enabled }).from(inventoryParties).orderBy(inventoryParties.name),
       db.select({ offer: sellerOffers, seller: sellers, product: products }).from(sellerOffers).innerJoin(sellers, eq(sellers.id, sellerOffers.sellerId)).innerJoin(products, eq(products.id, sellerOffers.productId)).where(and(eq(sellerOffers.status, "approved"), eq(sellers.status, "approved"), eq(sellers.restricted, false), eq(products.source,"central"), sql`${products.status} <> 'deleted'`)),
+      db.select({ id: inventoryConsignmentLots.id, partyId: inventoryConsignmentLots.partyId, productId: inventoryConsignmentLots.productId, variantId: inventoryConsignmentLots.variantId, remainingQty: inventoryConsignmentLots.remainingQty, unitCost: inventoryConsignmentLots.unitCost, createdAt: inventoryConsignmentLots.createdAt }).from(inventoryConsignmentLots).where(sql`${inventoryConsignmentLots.warehouseId} is null and ${inventoryConsignmentLots.remainingQty} > 0`).orderBy(inventoryConsignmentLots.createdAt, inventoryConsignmentLots.id),
     ]);
     const supplierWarehouses = warehouses.filter(w => w.sellerId);
     const variantProductIds = new Set(variantRows.filter(({variant}) => !variant.deletedAt).map(({variant})=>variant.productId));
@@ -324,7 +325,7 @@ export const staffRoutes: Route[] = [
     const supplierItems = supplierOffers.filter(({product})=>!centralItemKeys.has(`${product.id}:0`)).map(({offer,product})=>({productId:product.id,variantId:null,label:product.nameFa,sku:product.sku,unit:product.inventoryBaseUnit,unitCost:offer.costPrice??product.avgCost,centralAvailable:offer.stock-offer.reserved}));
     const mainWarehouse=warehouses.find(w=>w.isDefault);
     const centralStock=mainWarehouse?[...variantRows.filter(({variant})=>!variant.deletedAt||variant.onHand!==0||variant.reserved!==0).map(({variant})=>({id:-variant.id,warehouseId:mainWarehouse.id,productId:variant.productId,variantId:variant.id,onHand:variant.onHand,reserved:variant.reserved})),...productRows.filter(({product})=>!variantRows.some(({variant})=>variant.productId===product.id&&!variant.deletedAt)).map(({product})=>({id:-1_000_000-product.id,warehouseId:mainWarehouse.id,productId:product.id,variantId:null,onHand:product.onHand,reserved:product.reserved}))]:[];
-    return { warehouses, stock:[...centralStock,...stock.filter(row=>!supplierWarehouses.some(w=>w.id===row.warehouseId)),...supplierStock], items:[...items,...supplierItems], parties, paymentAccounts: await listCashAccounts(db) };
+    return { warehouses, stock:[...centralStock,...stock.filter(row=>!supplierWarehouses.some(w=>w.id===row.warehouseId)),...supplierStock], items:[...items,...supplierItems], parties, consignmentStock, paymentAccounts: await listCashAccounts(db) };
   } },
   { method: "POST", pattern: "admin/inventory/warehouses", handler: async (req, _p, meta) => {
     const user = await requireApi("INVENTORY_MANAGE"), b = await body(req), name = str(b.name, 100), code = str(b.code, 20).toUpperCase().replace(/[^A-Z0-9_-]/g, ""), address = str(b.address, 300);
