@@ -1,9 +1,9 @@
 import type { SettingsShape } from "./settings";
 
-export type GatewayId = "zarinpal" | "zibal" | "torobpay" | "nextpay" | "digipay" | "snappay" | "behpardakht" | "pasargad" | "vandar";
+export type GatewayId = "zarinpal" | "zibal" | "torobpay" | "nextpay" | "digipay" | "snappay" | "behpardakht" | "saman" | "pasargad" | "vandar";
 export type PaymentGatewayOption = { id: GatewayId; label: string; iconId: number };
 
-const LEGACY_LABELS: Record<GatewayId, string> = { zarinpal: "زرین‌پال", zibal: "زیبال", torobpay: "ترب‌پی", nextpay: "نکست‌پی", digipay: "دیجی‌پی", snappay: "اسنپ‌پی", behpardakht: "به‌پرداخت ملت", pasargad: "پاسارگاد", vandar: "وندار" };
+const LEGACY_LABELS: Record<GatewayId, string> = { zarinpal: "زرین‌پال", zibal: "زیبال", torobpay: "ترب‌پی", nextpay: "نکست‌پی", digipay: "دیجی‌پی", snappay: "اسنپ‌پی", behpardakht: "به‌پرداخت ملت", saman: "سامان", pasargad: "پاسارگاد", vandar: "وندار" };
 
 export function getPaymentGatewayOptions(settings: SettingsShape): PaymentGatewayOption[] {
   if (Number(settings.paymentGatewaysConfigured) !== 1) {
@@ -18,6 +18,7 @@ export function getPaymentGatewayOptions(settings: SettingsShape): PaymentGatewa
     ["digipay", settings.paymentDigipayEnabled, settings.paymentDigipayIconId],
     ["snappay", settings.paymentSnappayEnabled, settings.paymentSnappayIconId],
     ["behpardakht", settings.paymentBehpardakhtEnabled, settings.paymentBehpardakhtIconId],
+    ["saman", settings.paymentSamanEnabled, settings.paymentSamanIconId],
     ["pasargad", settings.paymentPasargadEnabled, settings.paymentPasargadIconId],
     ["vandar", settings.paymentVandarEnabled, settings.paymentVandarIconId],
   ];

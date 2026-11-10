@@ -11,6 +11,7 @@ import { toman } from "@/lib/util";
 import { CustomerIdentityForm, type CustomerIdentity } from "./CustomerIdentityForm";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
 import { SHIPPING_POLICY_TEXT } from "@/lib/shipping-policy";
+import { redirectToGateway, type GatewayRedirect } from "./gateway-redirect";
 
 const t = (n: number) => toman(n);
 const keyOf = (i: { productId: number; offerId: number | null; variantId: number | null; selectedOptions?: Record<string, string | string[]> }) => `${i.productId}:${i.offerId ?? 0}:${i.variantId ?? 0}:${JSON.stringify(i.selectedOptions ?? {})}`;
@@ -255,7 +256,7 @@ export function CartView({ loggedIn, userId = null, defaultName, defaultPhone, s
               if (payMethod === "gateway"&&!r.paid) {
                 const selected = paymentGateways.find((gateway) => gateway.id === selectedGateway);
                 toast(`سفارش ثبت شد؛ در حال انتقال به درگاه ${selected?.label ?? (paymentGateway === "zibal" ? "زیبال" : "زرین‌پال")}…`);
-                try { const g = await api<{ url: string }>(`/api/orders/${r.id}/gateway`, "POST", { provider: selectedGateway }); window.location.href = g.url; return; }
+                try { const g = await api<GatewayRedirect>(`/api/orders/${r.id}/gateway`, "POST", { provider: selectedGateway }); redirectToGateway(g); return; }
                 catch (ge) { toast(`اتصال به درگاه ناموفق بود: ${(ge as Error).message}. از صفحه سفارش دوباره تلاش کنید.`, false); }
               } else toast(r.paid?"سفارش با کیف پول تسویه شد":"سفارش ثبت شد؛ اطلاعات کارت به کارت را در صفحه سفارش ثبت کنید");
               router.push(`/customer/orders/${r.id}`);

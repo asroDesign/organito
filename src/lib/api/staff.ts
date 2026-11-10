@@ -711,9 +711,10 @@ export const staffRoutes: Route[] = [
       if ((/^payment[A-Za-z]+Enabled$/.test(k) || ["paymentGatewaysConfigured", "paymentManualEnabled", "zarinpalSandbox", "digipaySandbox"].includes(k)) && ![0, 1].includes(Number(v))) throw new HttpError(400, "وضعیت فعال‌سازی درگاه نامعتبر است");
       if (/^payment[A-Za-z]+IconId$/.test(k) && Number(v) < 0) throw new HttpError(400, "شناسه آیکن درگاه نامعتبر است");
       if (k === "snappayApiBaseUrl" && v) { try { const url = new URL(String(v)); if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash || url.username || url.password) throw new Error(); } catch { throw new HttpError(400, "نشانی API اسنپ‌پی باید دامنه HTTPS باشد"); } }
+      if (k === "samanTerminalId" && v && !/^\d{1,15}$/.test(String(v))) throw new HttpError(400, "شناسه پایانه سامان باید فقط شامل رقم باشد");
       if (k === "digipayAmountMultiplier" && ![1, 10].includes(Number(v))) throw new HttpError(400, "واحد مبلغ دیجی‌پی نامعتبر است");
       if (k === "digipayPreferredGateway" && ![0, 2].includes(Number(v))) throw new HttpError(400, "روش پرداخت دیجی‌پی نامعتبر است");
-      changes[k] = ["smsApiKey", "smsPassword", "torobpayClientSecret", "torobpayPassword", "nextpayApiKey", "digipayClientSecret", "digipayPassword", "snappayClientSecret", "snappayPassword", "behpardakhtPassword", "pasargadPassword", "vandarApiKey", "paypingApiKey", "sepalApiKey"].includes(k) ? "[configured]" : v;
+      changes[k] = ["smsApiKey", "smsPassword", "torobpayClientSecret", "torobpayPassword", "nextpayApiKey", "digipayClientSecret", "digipayPassword", "snappayClientSecret", "snappayPassword", "behpardakhtPassword", "samanTerminalId", "pasargadPassword", "vandarApiKey", "paypingApiKey", "sepalApiKey"].includes(k) ? "[configured]" : v;
       await db.insert(settings).values({ key: k, value: v }).onConflictDoUpdate({ target: settings.key, set: { value: v } });
     }
     await audit(db, { userId: u.id, ...m }, "settings.update", "settings", null, null, changes);

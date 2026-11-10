@@ -415,7 +415,7 @@ export async function payOrder(ctx: Ctx & { userId: number }, orderId: number, i
     let pay: typeof payments.$inferSelect;
     if (info?.existingPaymentId) {
       const [ex] = await tx.select().from(payments).where(and(eq(payments.id, info.existingPaymentId), eq(payments.orderId, o.id))).for("update");
-      if (!ex || !["pending_verification", "initiated", "provider_settled"].includes(ex.status) || (ex.status === "provider_settled" && !["snappay", "behpardakht"].includes(ex.gateway ?? ""))) throw new HttpError(400, "پرداخت در انتظار تأیید یافت نشد");
+      if (!ex || !["pending_verification", "initiated", "provider_settled"].includes(ex.status) || (ex.status === "provider_settled" && !["snappay", "behpardakht", "saman"].includes(ex.gateway ?? ""))) throw new HttpError(400, "پرداخت در انتظار تأیید یافت نشد");
       if (ex.status === "initiated" && ex.amount !== o.total) throw new HttpError(409, "مبلغ پرداخت با مبلغ سفارش مغایرت دارد");
       [pay] = await tx.update(payments).set({ status: "success", amount: o.total, verifiedBy: ["initiated", "provider_settled"].includes(ex.status) ? null : ctx.userId, verifiedAt: new Date(), refCode: ex.refCode ?? `MN${Date.now()}` }).where(eq(payments.id, ex.id)).returning();
     } else {

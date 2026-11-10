@@ -58,7 +58,7 @@ export const gatewayRoutes: Route[] = [
   { method: "POST", pattern: "orders/:id/gateway", handler: async (req, p, m) => {
     const u = await requireApi();
     rateLimit(`gw:${u.id}`, 10, 60_000);
-    const b = await body(req), provider = ["zarinpal", "zibal", "torobpay", "nextpay", "digipay", "snappay", "behpardakht", "vandar", "pasargad"].includes(String(b.provider)) ? String(b.provider) as "zarinpal" | "zibal" | "torobpay" | "nextpay" | "digipay" | "snappay" | "behpardakht" | "vandar" | "pasargad" : undefined;
+    const b = await body(req), provider = ["zarinpal", "zibal", "torobpay", "nextpay", "digipay", "snappay", "behpardakht", "saman", "vandar", "pasargad"].includes(String(b.provider)) ? String(b.provider) as "zarinpal" | "zibal" | "torobpay" | "nextpay" | "digipay" | "snappay" | "behpardakht" | "saman" | "vandar" | "pasargad" : undefined;
     return startGatewayPayment({ userId: u.id, ...m }, { orderId: idParam(p.id) }, baseUrl(req), provider);
   } },
   { method: "POST", pattern: "supply/:id/gateway", handler: async (req, p, m) => {
@@ -172,6 +172,32 @@ export const gatewayRoutes: Route[] = [
     const result = valid
       ? await handleGatewayCallback(authority, responseCode, false, { ip: m.ip, ua: m.ua }, "behpardakht", undefined, undefined, undefined, undefined, { orderId, saleOrderId, saleReferenceId, responseCode })
       : { ok: false, paymentId: null, message: "اطلاعات بازگشت به‌پرداخت معتبر نیست" };
+    const url = new URL(`${baseUrl(req)}/pay/result`);
+    url.searchParams.set("ok", result.ok ? "1" : "0");
+    if (result.paymentId) url.searchParams.set("pid", String(result.paymentId));
+    url.searchParams.set("msg", result.message);
+    return NextResponse.redirect(url, 303);
+  } },
+  { method: "POST", pattern: "payments/saman/callback", csrf: false, handler: async (req, _p, m) => {
+    let fields: FormData;
+    try { fields = await req.formData(); } catch { fields = new FormData(); }
+    const state = str(fields.get("State"), 30).toUpperCase();
+    const resNum = str(fields.get("ResNum"), 40);
+    const refNum = str(fields.get("RefNum"), 200);
+    const terminalId = str(fields.get("TerminalId") ?? fields.get("MID"), 40);
+    const rawAmount = str(fields.get("Amount"), 30);
+    const amount = rawAmount ? Number(rawAmount) : undefined;
+    const internalId = /^\d{1,12}$/.test(resNum) ? Number(resNum) : 0;
+    const [pay] = Number.isSafeInteger(internalId) && internalId > 0 ? await db.select().from(payments).where(eq(payments.id, internalId)) : [];
+    let result: { ok: boolean; paymentId: number | null; message: string };
+    if (!pay || pay.gateway !== "saman" || !pay.authority || pay.details.samanResNum !== resNum || !terminalId || !refNum || (amount !== undefined && !Number.isSafeInteger(amount))) {
+      result = { ok: false, paymentId: pay?.id ?? null, message: "اطلاعات بازگشت‌داده‌شده سامان معتبر نیست" };
+    } else if (state !== "OK") {
+      // Failure callbacks are not authoritative and must not cancel an open payment.
+      result = { ok: false, paymentId: pay.id, message: "پرداخت توسط شما لغو شد یا ناموفق بود" };
+    } else {
+      result = await handleGatewayCallback(pay.authority, state, false, { ip: m.ip, ua: m.ua }, "saman", undefined, undefined, undefined, undefined, undefined, undefined, { resNum, refNum, terminalId, amount });
+    }
     const url = new URL(`${baseUrl(req)}/pay/result`);
     url.searchParams.set("ok", result.ok ? "1" : "0");
     if (result.paymentId) url.searchParams.set("pid", String(result.paymentId));

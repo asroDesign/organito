@@ -13,6 +13,7 @@ import { snapPayCreateToken, snapPayEligibility, snapPayRevert, snapPayVerifyAnd
 import { behpardakhtCreatePayment, behpardakhtVerifyAndSettle } from "../behpardakht";
 import { vandarCreate, vandarVerify } from "../vandar";
 import { pasargadCreate, pasargadConfirm } from "../pasargad";
+import { samanRequest, samanVerify } from "../saman";
 import { getSettings } from "../settings";
 import { payOrder } from "./orders";
 import { customerSupplyAction } from "./supply";
@@ -24,6 +25,7 @@ const zarinpalSandbox = (s: Awaited<ReturnType<typeof getSettings>>) => s.zarinp
 const digipayCredentials = (s: Awaited<ReturnType<typeof getSettings>>) => ({ clientId: s.digipayClientId, clientSecret: s.digipayClientSecret, username: s.digipayUsername, password: s.digipayPassword, sandbox: !!s.digipaySandbox });
 const snapPayCredentials = (s: Awaited<ReturnType<typeof getSettings>>) => ({ baseUrl: s.snappayApiBaseUrl, clientId: s.snappayClientId, clientSecret: s.snappayClientSecret, username: s.snappayUsername, password: s.snappayPassword });
 const behpardakhtCredentials = (s: Awaited<ReturnType<typeof getSettings>>) => ({ terminalId: s.behpardakhtTerminalId, username: s.behpardakhtUsername, password: s.behpardakhtPassword });
+const samanCredentials = (s: Awaited<ReturnType<typeof getSettings>>) => ({ terminalId: s.samanTerminalId });
 
 function snapPayTransactionId(paymentId: number) {
   const digits = String(paymentId);
@@ -81,7 +83,7 @@ export async function startGatewayPayment(ctx: Ctx & { userId: number }, target:
     details: { number, ...( "walletAmount" in target ? { walletTopup: "true" } : {}) },
   }).returning();
   try {
-    let url = "", authority = "";
+    let url = "", authority = "", redirectMethod: "POST" | undefined, redirectFields: Record<string, string> | undefined;
     if (provider === "zibal") {
       const r = await zibalRequest({ amountRial: amount * 10, callbackUrl: `${baseUrl}/api/payments/zibal/callback`, description, mobile: u?.phone, orderId: number, merchantId: settings.zibalMerchant });
       url = r.payUrl; authority = r.authority;
@@ -147,6 +149,10 @@ export async function startGatewayPayment(ctx: Ctx & { userId: number }, target:
       const transaction = await behpardakhtCreatePayment(behpardakhtCredentials(settings), { paymentId: pay.id, amountRial: amount * 10, callbackUrl: `${baseUrl}/api/payments/behpardakht/callback`, description: description.slice(0, 500) });
       url = transaction.payUrl; authority = transaction.refId;
       await db.update(payments).set({ details: { ...pay.details, behpardakhtOrderId: String(transaction.orderId) } }).where(eq(payments.id, pay.id));
+    } else if (provider === "saman") {
+      const transaction = await samanRequest(samanCredentials(settings), { paymentId: pay.id, amountRial: amount * 10, callbackUrl: `${baseUrl}/api/payments/saman/callback`, mobile: u?.phone ?? undefined });
+      url = transaction.payUrl; authority = transaction.token; redirectMethod = "POST"; redirectFields = { Token: transaction.token };
+      await db.update(payments).set({ details: { ...pay.details, samanResNum: String(pay.id) } }).where(eq(payments.id, pay.id));
     } else if (provider === "vandar") {
       const invoice = String(pay.id);
       const result = await vandarCreate(settings.vandarApiKey, { amountRial: amount * 10, callbackUrl: `${baseUrl}/api/payments/vandar/callback`, mobile: u?.phone ?? undefined, invoice, description });
@@ -162,7 +168,7 @@ export async function startGatewayPayment(ctx: Ctx & { userId: number }, target:
     }
     await db.update(payments).set({ authority }).where(eq(payments.id, pay.id));
     await audit(db, ctx, "payment.gateway_start", ref.orderId ? "order" : ref.supplyRequestId ? "supply_request" : "customer_wallet", ref.orderId ?? ref.supplyRequestId ?? ctx.userId, null, { paymentId: pay.id, amount, mode, provider });
-    return { url, paymentId: pay.id, mode, provider };
+    return { url, paymentId: pay.id, mode, provider, ...(redirectMethod ? { redirectMethod, redirectFields } : {}) };
   } catch (e) {
     await db.update(payments).set({ status: "failed", note: (e as Error).message.slice(0, 300) }).where(eq(payments.id, pay.id));
     throw new HttpError(502, (e as Error).message || "اتصال به درگاه برقرار نشد");
@@ -170,7 +176,7 @@ export async function startGatewayPayment(ctx: Ctx & { userId: number }, target:
 }
 
 /** Step 2: verify with the original provider and settle the order/supply. Safe to call repeatedly. */
-export async function handleGatewayCallback(authority: string, status: string, simulatedOk: boolean, meta: { ip?: string | null; ua?: string | null }, requestedProvider?: GatewayId, torobTransactionId?: string, nextpayCallback?: { orderId: string; transId: string }, digipayCallback?: { providerId: string; trackingCode: string; amount: number; result: string; type: number }, snappayCallback?: { transactionId: string; state: string; amount: number }, behpardakhtCallback?: { orderId: number; saleOrderId: number; saleReferenceId: number; responseCode: string }, providerCallback?: { invoice: string; urlId?: string }) {
+export async function handleGatewayCallback(authority: string, status: string, simulatedOk: boolean, meta: { ip?: string | null; ua?: string | null }, requestedProvider?: GatewayId, torobTransactionId?: string, nextpayCallback?: { orderId: string; transId: string }, digipayCallback?: { providerId: string; trackingCode: string; amount: number; result: string; type: number }, snappayCallback?: { transactionId: string; state: string; amount: number }, behpardakhtCallback?: { orderId: number; saleOrderId: number; saleReferenceId: number; responseCode: string }, providerCallback?: { invoice: string; urlId?: string }, samanCallback?: { resNum: string; refNum: string; terminalId: string; amount?: number }) {
   const [pay] = await db.select().from(payments).where(and(eq(payments.authority, authority), eq(payments.method, "gateway")));
   if (!pay) return { ok: false, paymentId: null, message: "تراکنش یافت نشد" };
   if (pay.status === "success") return { ok: true, paymentId: pay.id, message: "پرداخت قبلاً تأیید شده است" };
@@ -184,8 +190,9 @@ export async function handleGatewayCallback(authority: string, status: string, s
   if (provider === "digipay" && (!digipayCallback || digipayCallback.providerId !== pay.details.digipayProviderId || authority !== digipayCallback.providerId)) return { ok: false, paymentId: pay.id, message: "شناسه بازگشت دیجی‌پی با تراکنش مطابقت ندارد" };
   if (provider === "snappay" && (!snappayCallback || snappayCallback.transactionId !== pay.details.snappayTransactionId || !pay.orderId || authority !== pay.authority || snappayCallback.amount !== pay.amount * 10)) return { ok: false, paymentId: pay.id, message: "مبلغ یا شناسهٔ بازگشت اسنپ‌پی با تراکنش مطابقت ندارد" };
   if (provider === "behpardakht" && (!behpardakhtCallback || !pay.details.behpardakhtOrderId || behpardakhtCallback.orderId !== Number(pay.details.behpardakhtOrderId) || behpardakhtCallback.saleOrderId !== Number(pay.details.behpardakhtOrderId) || (behpardakhtCallback.responseCode === "0" && behpardakhtCallback.saleReferenceId < 1))) return { ok: false, paymentId: pay.id, message: "شناسه یا نتیجهٔ بازگشت به‌پرداخت با تراکنش مطابقت ندارد" };
+  if (provider === "saman" && (!samanCallback || samanCallback.resNum !== String(pay.id) || samanCallback.resNum !== String(pay.details.samanResNum ?? "") || !samanCallback.refNum || samanCallback.terminalId !== (await getSettings()).samanTerminalId.trim() || (samanCallback.amount !== undefined && samanCallback.amount !== pay.amount * 10))) return { ok: false, paymentId: pay.id, message: "شماره سفارش، پایانه یا مبلغ بازگشت سامان با تراکنش مطابقت ندارد" };
   if ((provider === "vandar" || provider === "pasargad") && (!providerCallback?.invoice || providerCallback.invoice !== pay.details[provider === "vandar" ? "vandarInvoice" : "pasargadInvoice"] || (provider === "pasargad" && providerCallback.urlId !== pay.details.pasargadUrlId))) return { ok: false, paymentId: pay.id, message: "شماره فاکتور یا شناسهٔ بازگشت با تراکنش مطابقت ندارد" };
-  if ((provider === "zarinpal" && status !== "OK") || (provider === "zibal" && status !== "1") || (provider === "torobpay" && status !== "OK") || (provider === "digipay" && digipayCallback?.result !== "SUCCESS") || (provider === "snappay" && snappayCallback?.state !== "OK") || (provider === "behpardakht" && behpardakhtCallback?.responseCode !== "0") || (provider === "vandar" && status !== "OK") || (provider === "pasargad" && !["0", "1", "OK", "SUCCESS"].includes(status.toUpperCase()))) {
+  if ((provider === "zarinpal" && status !== "OK") || (provider === "zibal" && status !== "1") || (provider === "torobpay" && status !== "OK") || (provider === "digipay" && digipayCallback?.result !== "SUCCESS") || (provider === "snappay" && snappayCallback?.state !== "OK") || (provider === "behpardakht" && behpardakhtCallback?.responseCode !== "0") || (provider === "saman" && status !== "OK") || (provider === "vandar" && status !== "OK") || (provider === "pasargad" && !["0", "1", "OK", "SUCCESS"].includes(status.toUpperCase()))) {
     if (provider === "snappay" && pay.authority) { try { await snapPayRevert(snapPayCredentials(await getSettings()), pay.authority); } catch (error) { console.error("Snappay revert failed", error); } }
     await db.update(payments).set({ status: "cancelled", note: "انصراف کاربر یا تراکنش ناموفق در درگاه" }).where(and(eq(payments.id, pay.id), inArray(payments.status, ["initiated", "verifying"])));
     await audit(db, ctx, "payment.gateway_cancel", "payment", pay.id, null, { status });
@@ -194,7 +201,7 @@ export async function handleGatewayCallback(authority: string, status: string, s
   let v: { ok: boolean; code: number; refId?: string; cardPan?: string; cardHash?: string; fee?: number; feeType?: string; message: string; raw?: unknown };
   try {
     const settings = await getSettings();
-    if ((provider === "snappay" || provider === "behpardakht") && pay.status === "provider_settled") v = { ok: true, code: 200, refId: pay.refCode ?? (provider === "snappay" ? snappayCallback!.transactionId : String(behpardakhtCallback!.saleReferenceId)), message: "پرداخت قبلاً توسط درگاه نهایی شده است", raw: {} };
+    if ((provider === "snappay" || provider === "behpardakht" || provider === "saman") && pay.status === "provider_settled") v = { ok: true, code: 200, refId: pay.refCode ?? (provider === "snappay" ? snappayCallback!.transactionId : provider === "behpardakht" ? String(behpardakhtCallback!.saleReferenceId) : samanCallback!.refNum), message: "پرداخت قبلاً توسط درگاه نهایی شده است", raw: {} };
     else if (provider === "zibal") v = await zibalVerify(authority, pay.amount * 10, settings.zibalMerchant);
     else if (provider === "torobpay") {
       const transactionId = await torobPayVerify(torobCredentials(settings), authority);
@@ -238,6 +245,11 @@ export async function handleGatewayCallback(authority: string, status: string, s
       await db.update(payments).set({ status: "provider_settled", refCode: String(transaction.referenceId), paidAt: new Date(), details: { ...pay.details, behpardakhtState: "SETTLE" } }).where(eq(payments.id, pay.id));
       v = { ok: true, code: 200, refId: String(transaction.referenceId), message: "پرداخت به‌پرداخت تأیید و تسویه شد", raw: transaction };
     }
+    else if (provider === "saman") {
+      const verified = await samanVerify(samanCredentials(settings), { refNum: samanCallback!.refNum, expectedAmountRial: pay.amount * 10, expectedResNum: String(pay.id) });
+      await db.update(payments).set({ status: "provider_settled", refCode: verified.refId, paidAt: new Date(), details: { ...pay.details, samanState: "VERIFIED", samanRefNum: samanCallback!.refNum } }).where(and(eq(payments.id, pay.id), inArray(payments.status, ["initiated", "verifying", "provider_settled"])));
+      v = { ok: true, code: 200, refId: verified.refId, message: "پرداخت سامان تأیید شد", raw: verified };
+    }
     else if (provider === "vandar") {
       const result = await vandarVerify(settings.vandarApiKey, authority, pay.amount * 10, String(pay.details.vandarInvoice));
       v = { ok: true, code: 200, refId: result.refId, cardPan: result.cardPan, message: "پرداخت وندار تأیید شد" };
@@ -278,7 +290,7 @@ export async function handleGatewayCallback(authority: string, status: string, s
     return {ok:true,paymentId:pay.id,message:"کیف پول با موفقیت شارژ شد",refId:v.refId};
   }
   try {
-    const verifyKey = ({ zibal: "ziv", nextpay: "npv", torobpay: "tpv", digipay: "dgv", snappay: "spv", behpardakht: "bmv", vandar: "vav", pasargad: "pav" } as Partial<Record<GatewayId,string>>)[provider] ?? "zpv";
+    const verifyKey = ({ zibal: "ziv", nextpay: "npv", torobpay: "tpv", digipay: "dgv", snappay: "spv", behpardakht: "bmv", saman: "smv", vandar: "vav", pasargad: "pav" } as Partial<Record<GatewayId,string>>)[provider] ?? "zpv";
     if (pay.orderId) await payOrder(ctx, pay.orderId, `${verifyKey}:${pay.id}`, false, { method: "gateway", existingPaymentId: pay.id });
     else if (pay.supplyRequestId) await customerSupplyAction(ctx, pay.supplyRequestId, "pay", `${verifyKey}:${pay.id}`, pay.id);
     await audit(db, ctx, "payment.gateway_success", "payment", pay.id, null, { refId: v.refId, amount: pay.amount });
