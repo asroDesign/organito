@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { centralPosItems, centralPosSales } from "@/db/schema";
+import { centralPosItems, centralPosSales, productVariants, products } from "@/db/schema";
 import { LabelView, type LabelData } from "@/components/LabelView";
 import { PrintButton } from "@/components/PrintButton";
 import { requirePage } from "@/lib/auth";
@@ -20,7 +20,7 @@ export default async function CentralPosLabel({ params }: { params: Promise<{ id
   if (!sale?.shippingAddress || !sale.shippingCity || !sale.shippingPostalCode) notFound();
   const [settings, items] = await Promise.all([
     getSettings(),
-    db.select().from(centralPosItems).where(eq(centralPosItems.saleId, id)),
+    db.select({ item: centralPosItems, productName: products.nameFa, variantName: productVariants.title }).from(centralPosItems).innerJoin(products, eq(products.id, centralPosItems.productId)).leftJoin(productVariants, eq(productVariants.id, centralPosItems.variantId)).where(eq(centralPosItems.saleId, id)),
   ]);
   const data: LabelData = {
     receiver: sale.customerName,
@@ -43,5 +43,5 @@ export default async function CentralPosLabel({ params }: { params: Promise<{ id
     shippingCharge: sale.shippingFreightCollect ? "پس‌کرایه؛ هزینه ارسال هنگام تحویل به شرکت پستی پرداخت می‌شود" : "",
     barcode: sale.shippingTrackingNumber && /^[A-Za-z0-9\-. ]+$/.test(sale.shippingTrackingNumber) ? sale.shippingTrackingNumber : /^[A-Za-z0-9\-. ]+$/.test(sale.number) ? sale.number : `POS-${sale.id}`,
   };
-  return <main><div className="no-print mx-auto mb-4 flex max-w-md justify-between px-2"><Link href={`/admin/pos/invoice/${sale.id}`} className="btn-ghost">بازگشت به فاکتور</Link><PrintButton label="چاپ لیبل" /></div><LabelView cfg={settings} data={data} items={items.map((item) => `${item.title} × ${faNum(item.quantity)}`)} /><style>{`@page { size: ${settings.labelWidth}mm ${settings.labelHeight}mm; margin: 0; }`}</style></main>;
+  return <main><div className="no-print mx-auto mb-4 flex max-w-md justify-between px-2"><Link href={`/admin/pos/invoice/${sale.id}`} className="btn-ghost">بازگشت به فاکتور</Link><PrintButton label="چاپ لیبل" /></div><LabelView cfg={settings} data={data} items={items.map(({ item, productName, variantName }) => `${productName}${settings.labelShowVariants && variantName ? ` · ${variantName}` : ""} × ${faNum(item.quantity)}`)} /><style>{`@page { size: ${settings.labelWidth}mm ${settings.labelHeight}mm; margin: 0; }`}</style></main>;
 }

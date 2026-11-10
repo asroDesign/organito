@@ -24,7 +24,7 @@ export function LabelDesigner({ initial }: { initial: LabelConfig }) {
           <label>اندازه فونت<input type="number" value={c.labelFontSize} onChange={(e) => setC({ ...c, labelFontSize: Number(e.target.value) })} className="input mt-1" /></label>
         </div>
         <div className="flex flex-wrap gap-4">
-          {([["labelShowBarcode", "بارکد رهگیری"], ["labelShowOrderBarcode", "بارکد شماره سفارش"], ["labelShowSender", "اطلاعات فرستنده"], ["labelShowItems", "فهرست اقلام"], ["labelShowLogo", "لوگو"]] as const).map(([k, l]) => (
+          {([["labelShowBarcode", "بارکد رهگیری"], ["labelShowOrderBarcode", "بارکد شماره سفارش"], ["labelShowSender", "اطلاعات فرستنده"], ["labelShowItems", "فهرست اقلام"], ["labelShowVariants", "چاپ تنوع هر کالا"], ["labelShowLogo", "لوگو"]] as const).map(([k, l]) => (
             <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={!!c[k]} onChange={(e) => setC({ ...c, [k]: e.target.checked ? 1 : 0 })} />{l}</label>
           ))}
         </div>
@@ -43,7 +43,7 @@ export function LabelDesigner({ initial }: { initial: LabelConfig }) {
         <div className="rounded-xl bg-slate-50 p-3 text-xs leading-6 text-slate-600">راهنما: خط شروع‌شده با <code># </code> تیتر درشت · <code>---</code> خط جداکننده · <code>! </code> کادر هشدار. متغیرها داخل آکولاد جایگزین می‌شوند.</div>
         <button disabled={busy} className="btn-primary" onClick={async () => {
           setBusy(true);
-          try { await api("/api/admin/settings", "POST", { labelWidth: c.labelWidth, labelHeight: c.labelHeight, labelFontSize: c.labelFontSize, labelShowBarcode: c.labelShowBarcode, labelShowSender: c.labelShowSender, labelShowItems: c.labelShowItems, labelTemplate: c.labelTemplate, labelShowLogo: c.labelShowLogo ?? 0, labelShowOrderBarcode: c.labelShowOrderBarcode ?? 0, labelBorderStyle: c.labelBorderStyle ?? "solid", senderName: c.senderName, senderAddress: c.senderAddress, senderCity: c.senderCity ?? "", senderPhone: c.senderPhone ?? "", senderPostalCode: c.senderPostalCode ?? "" }); toast("طرح لیبل ذخیره شد"); router.refresh(); }
+          try { await api("/api/admin/settings", "POST", { labelWidth: c.labelWidth, labelHeight: c.labelHeight, labelFontSize: c.labelFontSize, labelShowBarcode: c.labelShowBarcode, labelShowSender: c.labelShowSender, labelShowItems: c.labelShowItems, labelShowVariants: c.labelShowVariants ?? 1, labelTemplate: c.labelTemplate, labelShowLogo: c.labelShowLogo ?? 0, labelShowOrderBarcode: c.labelShowOrderBarcode ?? 0, labelBorderStyle: c.labelBorderStyle ?? "solid", senderName: c.senderName, senderAddress: c.senderAddress, senderCity: c.senderCity ?? "", senderPhone: c.senderPhone ?? "", senderPostalCode: c.senderPostalCode ?? "" }); toast("طرح لیبل ذخیره شد"); router.refresh(); }
           catch (e) { toast((e as Error).message, false); } finally { setBusy(false); }
         }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}ذخیره طرح</button>
       </div>

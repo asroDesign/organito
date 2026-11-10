@@ -726,6 +726,35 @@ export async function rejectManualPayment(ctx: Ctx & { userId: number }, payment
   });
 }
 
+/** Staff may advance an already-paid order; payment, cancellation, and delivery side effects stay in their dedicated flows. */
+export async function changeOrderStatus(ctx: Ctx & { userId: number }, orderId: number, nextStatus: string, note = "") {
+  return db.transaction(async (tx) => {
+    const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!order) throw new HttpError(404, "سفارش پیدا نشد");
+    if (order.status === nextStatus) return;
+    if (order.paymentStatus !== "paid") throw new HttpError(409, "ابتدا پرداخت سفارش را تأیید کنید");
+    let allowed = false;
+    if (nextStatus === "processing") allowed = ["paid", "processing"].includes(order.status);
+    else if (nextStatus === "shipped") {
+      if (order.fulfillmentType !== "pickup") {
+        const shipments = (await tx.select().from(sellerShipments).where(eq(sellerShipments.orderId, order.id))).filter((shipment) => shipment.status !== "cancelled");
+        allowed = shipments.length > 0 && shipments.every((shipment) => ["shipped", "delivered"].includes(shipment.status));
+      }
+    } else if (nextStatus === "completed") {
+      if (order.fulfillmentType === "pickup") allowed = order.pickupStatus === "completed";
+      else {
+        const shipments = (await tx.select().from(sellerShipments).where(eq(sellerShipments.orderId, order.id))).filter((shipment) => shipment.status !== "cancelled");
+        allowed = shipments.length > 0 && shipments.every((shipment) => shipment.status === "delivered");
+      }
+    }
+    if (!allowed) throw new HttpError(400, "این وضعیت با پرداخت یا وضعیت مرسوله‌های سفارش سازگار نیست");
+    await tx.update(orders).set({ status: nextStatus, updatedAt: new Date() }).where(eq(orders.id, order.id));
+    await tx.insert(orderHistory).values({ orderId: order.id, status: nextStatus, note: note || "وضعیت سفارش از جزئیات سفارش به‌روزرسانی شد", userId: ctx.userId });
+    await audit(tx, ctx, "order.status", "order", order.id, { status: order.status }, { status: nextStatus, note: note || null });
+    if (nextStatus === "completed") await releaseAffiliateEarnings(tx, order.id);
+  });
+}
+
 export async function confirmReceipt(ctx: Ctx & { userId: number }, orderId: number) {
   const res = await db.transaction(async (tx) => {
     const [o] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");

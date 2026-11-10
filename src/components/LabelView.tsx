@@ -25,7 +25,7 @@ export function Barcode({ value, height = 44 }: { value: string; height?: number
 }
 
 export type LabelConfig = {
-  labelWidth: number; labelHeight: number; labelFontSize: number; labelShowBarcode: number; labelShowSender: number; labelShowItems: number; labelTemplate: string;
+  labelWidth: number; labelHeight: number; labelFontSize: number; labelShowBarcode: number; labelShowSender: number; labelShowItems: number; labelShowVariants?: number; labelTemplate: string;
   senderName: string; senderAddress: string; siteName: string; senderPhone?: string; senderPostalCode?: string; senderCity?: string;
   labelShowLogo?: number; labelShowOrderBarcode?: number; labelBorderStyle?: string;
 };

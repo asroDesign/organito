@@ -9,7 +9,7 @@ import { HttpError, int, str, genNumber } from "../util";
 import { PERMISSIONS, ROLES } from "../rbac";
 import { DEFAULT_SETTINGS } from "../settings";
 import { sendSms, SMS_EVENTS } from "../sms";
-import { cancelOrder, payOrder, updateShipment } from "../services/orders";
+import { cancelOrder, changeOrderStatus, payOrder, updateShipment } from "../services/orders";
 import { receiveStock, repackStock, saveProduct, setBuyBox, setOfferStatus, setProductStatus, upsertOffer } from "../services/catalog";
 import { requestWithdrawal, reviewWithdrawal } from "../services/wallet";
 import { sellerQuote, staffSupplyAction, type SupplyAction } from "../services/supply";
@@ -67,13 +67,21 @@ export const staffRoutes: Route[] = [
     await requireApi("ORDERS_VIEW");
     const id = idParam(p.id), kind = str(p.kind, 20);
     if (kind === "online") {
-      const [order] = await db.select({ id: orders.id, number: orders.number, status: orders.status, paymentStatus: orders.paymentStatus, total: orders.total, itemsSubtotal: orders.itemsSubtotal, sellerShippingTotal: orders.sellerShippingTotal, centralShipping: orders.centralShipping, discount: orders.discount, tax: orders.tax, address: orders.address, createdAt: orders.createdAt, fulfillmentType: orders.fulfillmentType, pickupCenterName: orders.pickupCenterName, discountCode: orders.discountCode }).from(orders).where(eq(orders.id, id));
+      const [order] = await db.select({ id: orders.id, number: orders.number, status: orders.status, paymentStatus: orders.paymentStatus, total: orders.total, itemsSubtotal: orders.itemsSubtotal, sellerShippingTotal: orders.sellerShippingTotal, centralShipping: orders.centralShipping, discount: orders.discount, tax: orders.tax, address: orders.address, createdAt: orders.createdAt, fulfillmentType: orders.fulfillmentType, pickupCenterName: orders.pickupCenterName, pickupStatus: orders.pickupStatus, discountCode: orders.discountCode }).from(orders).where(eq(orders.id, id));
       if (!order) throw new HttpError(404, "سفارش پیدا نشد");
-      const [[customer], items, paymentRows] = await Promise.all([
+      const [[customer], items, paymentRows, shipmentRows] = await Promise.all([
         db.select({ name: users.name, phone: users.phone }).from(users).innerJoin(orders, eq(orders.customerId, users.id)).where(eq(orders.id, id)),
         db.select({ id: orderItems.id, title: orderItems.title, quantity: orderItems.qty, unitPrice: orderItems.unitPrice, lineTotal: orderItems.lineTotal, unitCost: orderItems.unitCost, productId: orderItems.productId, variantId: orderItems.variantId, offerId: orderItems.offerId, sellerId: orderItems.sellerId }).from(orderItems).where(eq(orderItems.orderId, id)),
-        db.select({ method: payments.method, status: payments.status, amount: payments.amount, refCode: payments.refCode, gateway: payments.gateway, paidAt: payments.paidAt, trackingCode: payments.trackingCode, receiptMediaId: payments.receiptMediaId }).from(payments).where(eq(payments.orderId, id)).orderBy(payments.id),
+        db.select({ id: payments.id, method: payments.method, status: payments.status, amount: payments.amount, refCode: payments.refCode, gateway: payments.gateway, paidAt: payments.paidAt, trackingCode: payments.trackingCode, receiptMediaId: payments.receiptMediaId, payerName: payments.payerName, bankName: payments.bankName, cardMasked: payments.cardMasked, note: payments.note }).from(payments).where(eq(payments.orderId, id)).orderBy(payments.id),
+        db.select({ status: sellerShipments.status }).from(sellerShipments).where(eq(sellerShipments.orderId, id)),
       ]);
+      const activeShipments = shipmentRows.filter((shipment) => shipment.status !== "cancelled");
+      const statusChoices = [order.status];
+      if (order.paymentStatus === "paid") {
+        if (["paid", "processing"].includes(order.status)) statusChoices.push("processing");
+        if (order.fulfillmentType !== "pickup" && activeShipments.length && activeShipments.every((shipment) => ["shipped", "delivered"].includes(shipment.status))) statusChoices.push("shipped");
+        if (order.fulfillmentType === "pickup" ? order.pickupStatus === "completed" : activeShipments.length > 0 && activeShipments.every((shipment) => shipment.status === "delivered")) statusChoices.push("completed");
+      }
       const [costs, consumptionsRaw, variantOptions, productOptions, consignedRows] = await Promise.all([
         db.select().from(orderCostEntries).where(eq(orderCostEntries.orderId, id)).orderBy(orderCostEntries.createdAt),
         db.select({ row: orderConsumptions, productName: products.nameFa, variantTitle: productVariants.title, unit: sql<string>`coalesce(${productVariants.inventoryUnit}, ${products.inventoryBaseUnit})` }).from(orderConsumptions).innerJoin(products, eq(products.id, orderConsumptions.productId)).leftJoin(productVariants, eq(productVariants.id, orderConsumptions.variantId)).where(eq(orderConsumptions.orderId, id)).orderBy(orderConsumptions.id),
@@ -87,7 +95,7 @@ export const staffRoutes: Route[] = [
         ...productOptions.map((row) => ({ productId: row.productId, variantId: null, label: row.productName, unit: row.unit, available: Math.max(0, row.onHand - row.reserved - (consignedByKey.get(`${row.productId}:0`) ?? 0)), unitCost: Number(row.unitCost) })),
       ].sort((a, b) => a.label.localeCompare(b.label, "fa"));
       const paymentAccounts = await listCashAccounts(db);
-      return { kind, order, customer: customer ?? null, items, payments: paymentRows, paymentAccounts, consumableOptions, consumptions: consumptionsRaw.map(({ row, productName, variantTitle, unit }) => ({ ...row, productName, variantTitle, unit })), costs: costs.map((cost) => ({ ...cost, itemTitle: items.find((item) => item.id === cost.orderItemId)?.title ?? null })) };
+      return { kind, order: { ...order, statusChoices: [...new Set(statusChoices)] }, customer: customer ?? null, items, payments: paymentRows, paymentAccounts, consumableOptions, consumptions: consumptionsRaw.map(({ row, productName, variantTitle, unit }) => ({ ...row, productName, variantTitle, unit })), costs: costs.map((cost) => ({ ...cost, itemTitle: items.find((item) => item.id === cost.orderItemId)?.title ?? null })) };
     }
     if (kind === "central") {
       const [sale] = await db.select().from(centralPosSales).where(eq(centralPosSales.id, id));
@@ -470,6 +478,14 @@ export const staffRoutes: Route[] = [
     await payOrder({ userId: u.id, ...m }, idParam(p.id), `adm:${str(b.idempotencyKey, 100)}`, true);
     return { ok: true };
   } },
+  { method: "POST", pattern: "admin/orders/:id/status", handler: async (req, p, m) => {
+    const u = await requireApi("ORDERS_MANAGE");
+    const b = await body(req);
+    const status = str(b.status, 30);
+    if (!["processing", "shipped", "completed"].includes(status)) throw new HttpError(400, "وضعیت سفارش نامعتبر است");
+    await changeOrderStatus({ userId: u.id, ...m }, idParam(p.id), status, str(b.note, 300));
+    return { ok: true };
+  } },
   { method: "POST", pattern: "admin/withdrawals/:id", handler: async (req, p, m) => {
     const u = await requireApi("WITHDRAWALS_MANAGE");
     const b = await body(req);
@@ -691,6 +707,7 @@ export const staffRoutes: Route[] = [
         v = str(b[k], limits[k] ?? (k === "footerScripts" ? 20000 : 1000));
       }
       if (["announcementEnabled", "specialPopupEnabled"].includes(k) && ![0, 1].includes(Number(v))) throw new HttpError(400, "وضعیت قابلیت نامعتبر است");
+      if (k === "labelShowVariants" && ![0, 1].includes(Number(v))) throw new HttpError(400, "وضعیت چاپ تنوع کالا نامعتبر است");
       if (k === "announcementTheme" && !["sunshine", "forest", "rose"].includes(String(v))) throw new HttpError(400, "رنگ نوار اعلان نامعتبر است");
       if (k === "announcementHref" && v && !(/^\/(?![\\/])[^\u0000-\u001f\\]*$/.test(String(v)) || /^https:\/\//i.test(String(v)))) throw new HttpError(400, "پیوند نوار اعلان باید مسیر داخلی یا HTTPS باشد");
       if (k === "specialPopupDelaySeconds" && (Number(v) < 0 || Number(v) > 120)) throw new HttpError(400, "تأخیر پاپ‌آپ باید بین صفر تا ۱۲۰ ثانیه باشد");

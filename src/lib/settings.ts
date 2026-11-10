@@ -184,6 +184,7 @@ export const DEFAULT_SETTINGS = {
   labelShowBarcode: 1,
   labelShowSender: 1,
   labelShowItems: 1,
+  labelShowVariants: 1,
   labelTemplate: "# گیرنده: {receiver}\nتلفن: {phone}\nآدرس: {city} - {address}\nکد پستی: {postalCode}\n---\nسفارش: {order} | مرسوله: {shipment}\nحامل: {carrier} | تعداد بسته: {packages}\n! شکستنی — با احتیاط حمل شود",
 };
 export type SettingsShape = typeof DEFAULT_SETTINGS;
