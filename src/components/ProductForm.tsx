@@ -7,6 +7,7 @@ import { RichEditor } from "./RichEditor";
 import { ShortcodeInsert } from "./ShortcodeInsert";
 import { VideoUploader } from "./VideoUploader";
 import type { QuantityPriceTier } from "@/db/schema";
+import { normalizeSku } from "@/lib/sku";
 
 const ORGANIC_FIELDS: [string, string, string][] = [
   ["origin", "خاستگاه / منطقه تولید", "دامنه‌های سبلان، اردبیل"], ["harvest", "زمان برداشت / تولید", "بهار ۱۴۰۵"], ["method", "روش تولید / فرآوری", "کندوی سنتی، بدون تغذیه شکر"],
@@ -75,7 +76,7 @@ export function ProductForm({ initial = {}, categories, mode, backTo, productCho
       <div className="rounded-2xl border border-slate-200 bg-white p-5">
         <div className={tab === "base" ? "grid gap-4 sm:grid-cols-2" : "hidden"}>
           <F name="nameFa" label="نام فارسی" dv={initial.nameFa} req /><F name="nameEn" label="نام انگلیسی" dv={initial.nameEn} ltr />
-          <F name="sku" label="SKU" dv={initial.sku} ltr req /><F name="partNumber" label="کد محصول" dv={initial.partNumber} ltr req />
+          <label className="flex flex-col gap-1 text-sm"><span className="text-slate-600">SKU<span className="text-rose-500"> *</span></span><input name="sku" defaultValue={initial.sku ?? ""} dir="ltr" required onBlur={(e) => { const form = e.currentTarget.form; e.currentTarget.value = normalizeSku(e.currentTarget.value) || normalizeSku(String(new FormData(form ?? undefined).get("partNumber") ?? ""), String(new FormData(form ?? undefined).get("nameFa") ?? "")) || "PRODUCT"; }} className="input" /><small className="text-xs text-slate-400">حروف فارسی و نشانه‌ها هنگام ذخیره به SKU انگلیسی تبدیل می‌شوند.</small></label><F name="partNumber" label="کد محصول" dv={initial.partNumber} ltr req />
           <F name="oemNumber" label="شماره گواهی ارگانیک" dv={initial.oemNumber} ltr /><F name="crossRefs" label="نام‌های دیگر (با کاما)" dv={initial.crossRefs?.join(", ")} ltr />
           <F name="brand" label="برند" dv={initial.brand} req /><F name="manufacturer" label="سازنده" dv={initial.manufacturer} />
           <F name="country" label="کشور سازنده" dv={initial.country} />
@@ -200,7 +201,7 @@ function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVaria
     if (!valid.length) { toast("ابتدا حداقل یک پارامتر با مقادیر تعریف کنید", false); return; }
     const key = (a: Record<string, string>) => JSON.stringify(valid.map((o) => a[o.name] ?? ""));
     const old = new Map(variants.map((v) => [key(v.attrs), v]));
-    const next = combos(valid).map((a, i) => old.get(key(a)) ?? { title: valid.map((o) => a[o.name]).join(" / "), attrs: a, sku: `${baseSku || "SKU"}-${i + 1}`, price: basePrice, regularPrice: basePrice, rewardPoints: 0, quantityPriceTiers: [], onHand: 0, inventoryUnit: baseUnit, baseUnitAmount: 1, isActive: true, isSellable: true, inquiryOnly: false, profitPercent: 0, discountType: "none" as const, discountValue: 0 });
+    const next = combos(valid).map((a, i) => old.get(key(a)) ?? { title: valid.map((o) => a[o.name]).join(" / "), attrs: a, sku: normalizeSku(baseSku, ...Object.values(a), String(i + 1)) || `SKU-${i + 1}`, price: basePrice, regularPrice: basePrice, rewardPoints: 0, quantityPriceTiers: [], onHand: 0, inventoryUnit: baseUnit, baseUnitAmount: 1, isActive: true, isSellable: true, inquiryOnly: false, profitPercent: 0, discountType: "none" as const, discountValue: 0 });
     setOpts(valid);
     // Removed combinations are omitted from the submitted list and soft-deleted by the server.
     setVariants(next);
@@ -235,7 +236,7 @@ function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVaria
               {variants.map((v, i) => (
                 <Fragment key={v.id ?? `${v.sku}:${i}`}><tr className={v.isActive ? "" : "opacity-50"}>
                   <td className="p-2"><div className="flex flex-wrap gap-1">{Object.entries(v.attrs).length ? Object.entries(v.attrs).map(([k, val]) => <span key={k} className="rounded bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800">{k}: {val}</span>) : <input value={v.title} onChange={(e) => upd(i, { title: e.target.value })} className="input" />}</div></td>
-                  <td className="p-2"><input value={v.sku} dir="ltr" onChange={(e) => upd(i, { sku: e.target.value })} className="input" /></td>
+                  <td className="p-2"><input value={v.sku} dir="ltr" onChange={(e) => upd(i, { sku: e.target.value })} onBlur={() => { const normalized = normalizeSku(v.sku) || normalizeSku(baseSku, ...Object.values(v.attrs), String(i + 1)); upd(i, { sku: normalized }); }} className="input" /></td>
                   <td className="p-2"><input value={v.inventoryUnit ?? baseUnit} placeholder="عدد، کیلوگرم…" onChange={(e) => upd(i, { inventoryUnit: e.target.value })} className="input" /></td>
                   <td className="p-2"><input type="number" min="1" step="1" value={v.baseUnitAmount ?? 1} onChange={(e) => upd(i, { baseUnitAmount: Number(e.target.value) })} className="input" /></td>
                   <td className="p-2"><span className="whitespace-nowrap text-xs">{Number(v.costPrice ?? baseCost).toLocaleString("fa-IR")} تومان</span></td>
@@ -245,7 +246,7 @@ function VariantBuilder({ opts, setOpts, optText, setOptText, variants, setVaria
                   <td className="p-2"><input aria-label={`مقدار تخفیف تنوع ${v.title}`} type="number" min="0" max={v.discountType === "percent" ? 100 : undefined} value={v.discountValue ?? 0} disabled={!v.discountType || v.discountType === "none"} onChange={(e) => upd(i, { discountValue: Number(e.target.value) })} className="input w-28" />{v.discountType === "fixed" && <small className="block text-[10px] text-slate-400">واحد پول فروشگاه</small>}</td>
                   {(() => { const cost = Number(v.costPrice ?? baseCost); const regular = (v.profitPercent ?? 0) > 0 && cost > 0 ? Math.round(cost * (100 + Number(v.profitPercent)) / 100) : Number(v.regularPrice ?? v.price ?? 0); const discount = v.discountType === "percent" ? Math.round(regular * Number(v.discountValue || 0) / 100) : v.discountType === "fixed" ? Number(v.discountValue || 0) : 0; const payable = Math.max(cost, regular - discount); return <><td className="p-2 whitespace-nowrap font-bold text-emerald-800">{payable.toLocaleString("fa-IR")} تومان</td><td className="p-2 whitespace-nowrap text-slate-500">{discount > 0 ? <s>{regular.toLocaleString("fa-IR")} تومان</s> : "—"}</td></>; })()}
                   <td className="p-2"><input type="number" min="0" value={v.rewardPoints ?? 0} onChange={(e) => upd(i, { rewardPoints: Number(e.target.value) })} className="input" /></td>
-                  <td className="p-2"><input type="number" value={v.onHand} disabled={!!v.id} title={v.id ? "موجودی از بخش انبار تغییر می‌کند" : ""} onChange={(e) => upd(i, { onHand: Number(e.target.value) })} className="input" /></td>
+                  <td className="p-2"><input type="number" value={v.onHand} disabled={!!v.id} title={v.id ? "موجودی از بخش انبار تغییر می‌کند" : ""} onChange={(e) => upd(i, { onHand: Number(e.target.value) })} className="input" />{v.id && <small className="mt-1 block max-w-36 text-[10px] leading-4 text-amber-700">برای ثبت یا اصلاح موجودی این تنوع، از بخش انبار اقدام کنید.</small>}</td>
                   <td className="p-2"><button type="button" className="btn-sm whitespace-nowrap" onClick={() => setEditingTier(editingTier === i ? null : i)}>{editingTier === i ? "بستن" : v.quantityPriceTiers?.length ? `${v.quantityPriceTiers.length.toLocaleString("fa-IR")} بازه` : "تعریف بازه"}</button></td>
                   <td className="p-2 text-center"><input type="checkbox" checked={v.inquiryOnly === true} title="قیمت این تنوع فقط با استعلام ارائه شود" onChange={(e) => upd(i, { inquiryOnly: e.target.checked })}/></td>
                   <td className="p-2 text-center"><input type="checkbox" checked={v.isSellable !== false} title={v.isSellable ? "در فروشگاه و فروش حضوری قابل عرضه است" : "فقط برای مدیریت انبار و بسته‌بندی"} onChange={(e) => upd(i, { isSellable: e.target.checked })} /></td>

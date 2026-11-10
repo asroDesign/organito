@@ -7,6 +7,7 @@ import { sendSms } from "../sms";
 import { HttpError, genNumber, int, normalizePn, slugify, str } from "../util";
 import { ensureInventoryPartyDetail, consumeConsignmentLots, postConsignmentPayables, transferConsignmentLots } from "./inventory-accounting";
 import { sanitizeRich } from "../html";
+import { normalizeSku } from "../sku";
 import type { OrganicInfo } from "@/db/schema";
 import { calculateVariantPrice, type VariantDiscountType } from "../variant-pricing";
 
@@ -28,7 +29,7 @@ const IMPORTANT = ["nameFa", "partNumber", "oemNumber", "brand", "productType", 
 export function parseProductInput(b: Record<string, unknown>) {
   const nameFa = str(b.nameFa, 200);
   const partNumber = str(b.partNumber, 80);
-  const sku = str(b.sku, 60);
+  const sku = normalizeSku(str(b.sku, 200)) || normalizeSku(partNumber, nameFa) || "PRODUCT";
   const brand = str(b.brand, 80);
   if (!nameFa || !partNumber || !sku || !brand) throw new HttpError(400, "نام فارسی، SKU، کد محصول و برند الزامی هستند");
   const authenticity = AUTH.includes(String(b.authenticity)) ? String(b.authenticity) : "Aftermarket";
@@ -92,7 +93,8 @@ export function parseProductInput(b: Record<string, unknown>) {
     const discountType = (["none", "percent", "fixed"].includes(String(v.discountType)) ? String(v.discountType) : "none") as VariantDiscountType;
     const discountValue = discountType === "none" ? 0 : int(v.discountValue ?? 0, 0, discountType === "percent" ? 100 : 1_000_000_000_000);
     const profitPercent = int(v.profitPercent ?? 0, 0, 1000);
-    return [{ id, title, attrs, sku: str(v.sku, 60), price: int(v.price ?? 0), regularPrice: int(v.regularPrice ?? (discountType !== "none" && v.compareAtPrice ? v.compareAtPrice : v.price) ?? 0), compareAtPrice: v.compareAtPrice === undefined ? undefined : int(v.compareAtPrice ?? 0), costPrice: v.costPrice === undefined ? undefined : int(v.costPrice ?? 0), profitPercent, discountType, discountValue, rewardPoints: int(v.rewardPoints ?? 0, 0, 1000000), quantityPriceTiers: parseTiers(v.quantityPriceTiers, `تنوع «${str(v.title, 80) || title}»`), onHand: int(v.onHand ?? 0, 0, 100000), inventoryUnit: str(v.inventoryUnit, 30) || "عدد", baseUnitAmount: int(v.baseUnitAmount ?? 1, 1, 1_000_000_000), isActive: v.isActive !== false, isSellable: v.isSellable !== false, inquiryOnly: v.inquiryOnly === true }];
+    const sku = normalizeSku(str(v.sku, 200)) || normalizeSku(str(b.sku, 200), ...Object.values(attrs), String(id ?? "")) || normalizeSku(partNumber, nameFa, String(id ?? "")) || "PRODUCT";
+    return [{ id, title, attrs, sku, price: int(v.price ?? 0), regularPrice: int(v.regularPrice ?? (discountType !== "none" && v.compareAtPrice ? v.compareAtPrice : v.price) ?? 0), compareAtPrice: v.compareAtPrice === undefined ? undefined : int(v.compareAtPrice ?? 0), costPrice: v.costPrice === undefined ? undefined : int(v.costPrice ?? 0), profitPercent, discountType, discountValue, rewardPoints: int(v.rewardPoints ?? 0, 0, 1000000), quantityPriceTiers: parseTiers(v.quantityPriceTiers, `تنوع «${str(v.title, 80) || title}»`), onHand: int(v.onHand ?? 0, 0, 100000), inventoryUnit: str(v.inventoryUnit, 30) || "عدد", baseUnitAmount: int(v.baseUnitAmount ?? 1, 1, 1_000_000_000), isActive: v.isActive !== false, isSellable: v.isSellable !== false, inquiryOnly: v.inquiryOnly === true }];
   }).filter((v) => v.title).slice(0, 60) : [];
   const ensurePositiveTierPrice = (price: number, tiers: QuantityPriceTier[], label: string) => {
     if (tiers.some((tier) => (tier.discountType === "percent" ? price - Math.round(price * tier.discountValue / 100) : price - tier.discountValue) < 1)) {
