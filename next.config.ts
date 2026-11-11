@@ -10,7 +10,16 @@ const nextConfig: NextConfig = {
   // The gallery's custom loader serves only these responsive widths through
   // the media endpoint, which can return an existing derivative or create an
   // optimized WebP/AVIF fallback for legacy uploads.
-  images: { deviceSizes: [320, 640, 960, 1280, 1600], imageSizes: [320] },
+  images: {
+    deviceSizes: [320, 640, 960, 1280, 1600],
+    imageSizes: [320],
+    // The homepage hero uses Next Image for its gallery-sized media variant.
+    // Keep the optimizer limited to this endpoint/query and local static images.
+    localPatterns: [
+      { pathname: "/api/media/**", search: "?variant=gallery" },
+      { pathname: "/images/**", search: "" },
+    ],
+  },
   // Keep Turbopack rooted in this project; a parent package-lock.json can otherwise
   // make it watch the user's home directory and fail to resolve the app routes.
   turbopack: { root: process.cwd() },
