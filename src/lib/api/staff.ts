@@ -706,6 +706,7 @@ export const staffRoutes: Route[] = [
         const limits: Record<string, number> = { announcementText: 300, announcementHref: 500, specialPopupTitle: 120, specialPopupBody: 600, specialPopupButtonLabel: 60 };
         v = str(b[k], limits[k] ?? (k === "footerScripts" ? 20000 : 1000));
       }
+      if (["headerShowOrganicGuarantee", "headerShowShippingPolicy", "headerShowReturnPolicy", "headerShowSupportInfo"].includes(k) && ![0, 1].includes(Number(v))) throw new HttpError(400, "وضعیت نمایش اطلاعات هدر نامعتبر است");
       if (["announcementEnabled", "specialPopupEnabled"].includes(k) && ![0, 1].includes(Number(v))) throw new HttpError(400, "وضعیت قابلیت نامعتبر است");
       if (k === "labelShowVariants" && ![0, 1].includes(Number(v))) throw new HttpError(400, "وضعیت چاپ تنوع کالا نامعتبر است");
       if (k === "announcementTheme" && !["sunshine", "forest", "rose"].includes(String(v))) throw new HttpError(400, "رنگ نوار اعلان نامعتبر است");

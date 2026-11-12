@@ -20,6 +20,7 @@ export async function SiteHeader() {
   const panel = u ? (u.sellerId ? "/seller" : u.staff ? "/admin" : "/customer") : "/login";
   const fest = fests[0];
   const roots = cats.filter((c) => !c.parent_id);
+  const showHeaderInfo = Number(st.headerShowOrganicGuarantee) === 1 || Number(st.headerShowShippingPolicy) === 1 || Number(st.headerShowReturnPolicy) === 1 || Number(st.headerShowSupportInfo) === 1;
   const fallbackMenu: PublicMenuItem[] = [
     { id: -1, label: "تخفیف‌ها و جشنواره", href: "/shop?sort=discount", targetBlank: false, children: [] },
     { id: -2, label: "پرفروش‌ترین‌ها", href: "/shop?sort=best", targetBlank: false, children: [] },
@@ -30,16 +31,16 @@ export async function SiteHeader() {
   ];
   return (
     <>
-      <div className="hidden bg-emerald-950 text-[11px] text-emerald-100 md:block">
+      {showHeaderInfo && <div className="hidden bg-emerald-950 text-[11px] text-emerald-100 md:block">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2">
           <div className="flex items-center gap-5">
-            <span className="flex items-center gap-1.5"><BadgeCheck className="h-3.5 w-3.5 text-lime-300" />تضمین ارگانیک بودن محصولات</span>
-            <span className="flex items-center gap-1.5"><Truck className="h-3.5 w-3.5 shrink-0 text-lime-300" />{SHIPPING_POLICY_TEXT}</span>
-            <span className="flex items-center gap-1.5"><RotateCcw className="h-3.5 w-3.5 text-lime-300" />{st.returnDays.toLocaleString("fa-IR")} روز مهلت بازگشت با تست آزمایشگاه</span>
+            {Number(st.headerShowOrganicGuarantee) === 1 && <span className="flex items-center gap-1.5"><BadgeCheck className="h-3.5 w-3.5 text-lime-300" />تضمین ارگانیک بودن محصولات</span>}
+            {Number(st.headerShowShippingPolicy) === 1 && <span className="flex items-center gap-1.5"><Truck className="h-3.5 w-3.5 shrink-0 text-lime-300" />{SHIPPING_POLICY_TEXT}</span>}
+            {Number(st.headerShowReturnPolicy) === 1 && <span className="flex items-center gap-1.5"><RotateCcw className="h-3.5 w-3.5 text-lime-300" />{st.returnDays.toLocaleString("fa-IR")} روز مهلت بازگشت با تست آزمایشگاه</span>}
           </div>
-          <span className="flex items-center gap-1.5"><Headphones className="h-3.5 w-3.5 text-lime-300" />پشتیبانی <b dir="ltr">{st.supportPhone}</b> · {st.supportHours}</span>
+          {Number(st.headerShowSupportInfo) === 1 && <span className="flex items-center gap-1.5"><Headphones className="h-3.5 w-3.5 text-lime-300" />پشتیبانی <b dir="ltr">{st.supportPhone}</b> · {st.supportHours}</span>}
         </div>
-      </div>
+      </div>}
       {fest && (
         <Link href="/shop?fest=1" className="block text-white" style={{ background: `linear-gradient(90deg, ${fest.color}, #0f172a)` }}>
           <div className="mx-auto flex max-w-7xl items-center justify-center gap-3 px-4 py-2 text-xs sm:text-sm">
@@ -84,7 +85,7 @@ export async function SiteHeader() {
             </div>
             <span className="h-5 w-px bg-slate-200" />
             <SiteNavMenus mode="desktopOnly" headerItems={headerMenu?.items ?? []} mobileItems={mobileMenu?.items ?? []} fallbackItems={headerMenu?.enabled === false ? [] : fallbackMenu}/>
-            <Link href="/contact" className="mr-auto flex items-center gap-1 py-3 text-xs text-slate-500"><Headphones className="h-4 w-4" />پشتیبانی <span dir="ltr">{st.supportPhone}</span></Link>
+            {Number(st.headerShowSupportInfo) === 1 && <Link href="/contact" className="mr-auto flex items-center gap-1 py-3 text-xs text-slate-500"><Headphones className="h-4 w-4" />پشتیبانی <span dir="ltr">{st.supportPhone}</span></Link>}
           </div>
         </div>
       </header>

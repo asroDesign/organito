@@ -37,6 +37,15 @@ export default async function SettingsPage() {
       <Card title="هیرو صفحه اصلی (تصویر / GIF / ویدیو)" className="mb-6"><HeroEditor initial={{ heroMediaId: s.heroMediaId, heroType: s.heroType, heroTitle: s.heroTitle, heroSubtitle: s.heroSubtitle }} /></Card>
       <Card title="کارتخوان‌های فروش حضوری" className="mb-6"><p className="text-xs leading-6 text-slate-500">کارتخوان‌های فعال این فهرست هنگام ثبت فروش حضوری انبار مرکزی انتخاب می‌شوند. برای هر دستگاه، واریز مستقیم به بانک یا ثبت موقت در وجوه در راه را تعیین کنید.</p><PosTerminalManager listUrl="/api/admin/settings/pos-terminals" manageUrl="/api/admin/settings/pos-terminals" paymentAccounts={paymentAccounts} /></Card>
       <Card title="پاپ‌آپ پیشنهاد ویژه و نوار اعلان" className="mb-6"><StorefrontMessagesSettings initial={{ announcementEnabled: Number(s.announcementEnabled), announcementText: s.announcementText, announcementHref: s.announcementHref, announcementTheme: s.announcementTheme, specialPopups: popups }} initialProducts={selectedProducts}/></Card>
+      <Card title="نمایش اطلاعات خدمات در هدر" className="mb-6">
+        <p className="mb-4 text-sm leading-7 text-slate-600">هر مورد فقط در صورت فعال‌بودن نمایش داده می‌شود. اگر همه موارد غیرفعال باشند، نوار بالای هدر پنهان خواهد بود.</p>
+        <JsonForm url="/api/admin/settings" submit="ذخیره نمایش هدر" resetOnDone={false} fields={[
+          { name: "headerShowOrganicGuarantee", label: "تضمین ارگانیک بودن محصولات", type: "select", half: true, defaultValue: String(s.headerShowOrganicGuarantee), options: [["0", "غیرفعال"], ["1", "فعال"]] },
+          { name: "headerShowShippingPolicy", label: "سیاست ارسال رایگان و تعرفه پستی", type: "select", half: true, defaultValue: String(s.headerShowShippingPolicy), options: [["0", "غیرفعال"], ["1", "فعال"]] },
+          { name: "headerShowReturnPolicy", label: "مهلت بازگشت با تست آزمایشگاه", type: "select", half: true, defaultValue: String(s.headerShowReturnPolicy), options: [["0", "غیرفعال"], ["1", "فعال"]] },
+          { name: "headerShowSupportInfo", label: "شماره و ساعات پشتیبانی", type: "select", half: true, defaultValue: String(s.headerShowSupportInfo), options: [["0", "غیرفعال"], ["1", "فعال"]] },
+        ]} />
+      </Card>
       <Card title="تنظیمات عمومی">
         <JsonForm url="/api/admin/settings" submit="ذخیره تنظیمات" resetOnDone={false} fields={[
           { name: "siteName", label: "نام سامانه", half: true, defaultValue: s.siteName },
