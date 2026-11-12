@@ -82,7 +82,7 @@ case "categories": return (homeCategories.length > 0 && <section >
               const [emoji, bg] = CAT_STYLE[i % CAT_STYLE.length];
               return (
                 <Link key={c.id} href={`/shop?cat=${c.id}`} className="group flex flex-col items-center gap-3 text-center">
-                  <span className={`grid aspect-square w-full max-w-32 place-items-center rounded-full bg-gradient-to-br ${bg} text-5xl shadow-inner ring-4 ring-white transition duration-300 group-hover:-translate-y-1 group-hover:scale-105 group-hover:shadow-xl`}>{emoji}</span>
+                  <span className={`grid aspect-square w-full max-w-32 place-items-center overflow-hidden rounded-full bg-gradient-to-br ${bg} text-5xl shadow-inner ring-4 ring-white transition duration-300 group-hover:-translate-y-1 group-hover:scale-105 group-hover:shadow-xl`}>{c.img ? <img src={`/api/media/${c.img}?variant=card`} alt="" loading="lazy" decoding="async" sizes="(max-width: 640px) 28vw, 128px" className="h-full w-full object-cover" /> : emoji}</span>
                   <span><b className="block text-sm text-emerald-950">{c.name}</b><span className="text-[11px] text-slate-500">{faNum(c.n)} محصول</span></span>
                 </Link>
               );
