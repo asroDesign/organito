@@ -29,6 +29,7 @@
 
 ## مدل داده
 
+- `categories.show_on_home`: نمایش هر دسته (اصلی یا زیردسته) در سکشن دسته‌بندی صفحه اصلی را کنترل می‌کند؛ مقدار پیش‌فرض false است و تغییر schema با migration افزایشی `drizzle/0076_category_show_on_home.sql` انجام می‌شود. دسته‌های خاموش در سکشن خانه نمایش داده نمی‌شوند؛ فهرست فروشگاه و صفحهٔ همه دسته‌ها همچنان همه دسته‌ها را نگه می‌دارند.
 - `products`: مشخصات اصلی کاتالوگ، slug/SKU/PN، برند/دسته، وضعیت/soft-delete، متن و review، مشخصات JSON، optionها، اطلاعات ارگانیک، SEO، تصویرها، related/cross-sell، وزن/واحد، مقدار موجودی مرکزی و `allowBackorder`.
 - `product_variants`: هر SKU/تنوع با قیمت/بهای تمام‌شده/واحد، مقدار تبدیل به واحد پایه، قیمت پلکانی، امتیاز خرید، موجودی، رزرو، فعال/قابل‌فروش و `deletedAt`.
 - `product_images`: اتصال تصویرهای چندگانه به محصول؛ `product_price_history`: تاریخچه با scopeهای product/variant/seller_offer.

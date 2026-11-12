@@ -8,6 +8,8 @@
 
 `content_pages` قالب، slug، summary، block JSON، metadata و status را دارد؛ revisionها در `content_page_revisions`. صفحات `/about`, `/contact`, `/terms`, `/pages/[slug]` و پنل `/admin/site-content`. `src/lib/page-builder.ts` بلوک‌ها را normalize می‌کند. خانه‌ساز در `/admin/home-builder`, preview و `home_builder_state`، سکشن‌ها و دادهٔ صفحه اصلی را مدیریت می‌کند.
 
+در سکشن دسته‌بندی خانه، فقط دسته‌هایی نمایش داده می‌شوند که `categories.show_on_home` برایشان فعال شده باشد؛ این گزینه در فرم `/admin/categories` برای دستهٔ اصلی و زیردسته قابل تنظیم است. اگر هیچ دسته‌ای فعال نباشد، سکشن دسته‌ها نیز پنهان می‌ماند.
+
 ## ناوبری و فوتر
 
 `site_menus`, `site_menu_items` برای ساختار منو، ترتیب/والد و نوع محتوا/HTML؛ `footer_links` برای پیوندهای legacy؛ `footer-builder` state در settings/API مدیریت می‌شود. مصرف‌کنندگان فرانت در `SiteHeader`, `SiteFooter`, `src/lib/site-menus.ts` را بررسی کنید.

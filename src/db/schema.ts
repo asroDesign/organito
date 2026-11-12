@@ -170,6 +170,7 @@ export const categories = pgTable("categories", {
   slug: text("slug").notNull().unique(),
   imageId: integer("image_id"),
   parentId: integer("parent_id"),
+  showOnHome: boolean("show_on_home").notNull().default(false),
   description: text("description"),
   seoTitle: text("seo_title"),
   metaDescription: text("meta_description"),

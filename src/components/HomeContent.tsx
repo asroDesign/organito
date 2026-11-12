@@ -34,7 +34,7 @@ export function StoreSection({ block, data, primary = false }: { block: SitePage
   const festItems = selected?.length ? pool.slice(0, block.options?.limit ?? 4) : pool.filter((p) => p.festival && p.inStock).slice(0, block.options?.limit ?? 4);
   const best = selected?.length ? pool.slice(0, block.options?.limit ?? 10) : [...pool].filter((p) => p.inStock).sort((a, b) => b.sold - a.sold).slice(0, block.options?.limit ?? 10);
   const fresh = selected?.length ? pool.slice(0, block.options?.limit ?? 5) : [...pool].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, block.options?.limit ?? 5);
-  const roots = cats.filter((c) => !c.parent_id);
+  const homeCategories = cats.filter((c) => c.show_on_home);
   const homeHero = block;
   const heroMediaId = homeHero?.mediaId || st.heroMediaId;
   const trustIcons = [ShieldCheck, Truck, Wallet, Tractor];
@@ -75,10 +75,10 @@ case "trust": return (<section  className="-mt-4 grid grid-cols-2 gap-3 md:grid-
             return <div key={t as string} className="flex items-center gap-3 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-emerald-900/5"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">{block.items?.[i]?.mediaId ? <img loading="lazy" decoding="async" src={`/api/media/${block.items[i].mediaId}`} alt={block.items[i].caption || ""} className="size-full rounded-xl object-cover"/> : <Icon className="h-6 w-6" />}</span><div><b className="text-sm text-emerald-950">{t as string}</b><div className="text-[11px] text-slate-500">{d as string}</div>{block.items?.[i]?.href && <Link className="mt-2 block text-xs font-bold" href={block.items[i].href!}>{block.items[i].buttonLabel}</Link>}</div></div>;
           })}
         </section>);
-case "categories": return (<section >
+case "categories": return (homeCategories.length > 0 && <section >
           <Title title={sectionBlock("categories")?.title || "دسته‌بندی محصولات"} sub={sectionBlock("categories")?.body || "از کندو و باغ تا مزرعه"} href="/categories" />
           <div className="grid grid-cols-3 gap-4 sm:grid-cols-6">
-            {roots.slice(0, block.options?.limit ?? roots.length).map((c, i) => {
+            {homeCategories.slice(0, block.options?.limit ?? homeCategories.length).map((c, i) => {
               const [emoji, bg] = CAT_STYLE[i % CAT_STYLE.length];
               return (
                 <Link key={c.id} href={`/shop?cat=${c.id}`} className="group flex flex-col items-center gap-3 text-center">
