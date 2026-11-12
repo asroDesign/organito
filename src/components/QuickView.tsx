@@ -73,7 +73,7 @@ function QuickViewModal({ id, onClose }: { id: number; onClose: () => void }) {
             <div className="md:col-span-2 lg:col-span-1">
               <BuyBox compact onAdded={onClose} product={{ id: p.id, nameFa: p.nameFa, basePrice: p.basePrice, source: p.source, available: p.available, active: p.status === "active" || (p.status === "out_of_stock" && p.allowBackorder), allowBackorder: p.allowBackorder, inquiryOnly: p.inquiryOnly, partNumber: p.partNumber }}
                 options={p.options} purchaseOptions={p.purchaseOptions ?? []} variants={data.variants} offers={data.offers} festival={data.festival} compareAt={p.compareAtPrice}
-                multiVendor={data.store.multiVendor} siteName={data.store.siteName} freeShippingOver={data.store.freeShippingOver} returnDays={data.store.returnDays} />
+                multiVendor={data.store.multiVendor} siteName={data.store.siteName} freeShippingOver={data.store.freeShippingOver} />
             </div>
           </div>
         )}
