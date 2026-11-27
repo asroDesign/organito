@@ -7,6 +7,7 @@ import { SMS_EVENTS, renderTemplate } from "@/lib/sms";
 import { Card, PageHeader, StatusBadge, Table, Td, Badge } from "@/components/ui";
 import { ActionButton } from "@/components/client";
 import { SmsTemplateEditor, SmsSender } from "@/components/SmsPanel";
+import { SmsLogErrorDetails } from "@/components/SmsLogErrorDetails";
 import { jdate, maskPhone } from "@/lib/util";
 import { JsonForm } from "@/components/client";
 
@@ -72,11 +73,11 @@ export default async function SmsPage({ searchParams }: { searchParams: Promise<
                 <tr id={`sms-log-${l.id}`} key={l.id} className={selectedLog === String(l.id) ? "bg-amber-50" : ""} title={`${l.body}\n\n${l.response ?? ""}`}>
                   <Td className="text-[11px]">{l.event}</Td><Td className="text-xs"><span dir="ltr">{maskPhone(l.phone)}</span></Td>
                   <Td><StatusBadge status={l.status} /><div className="text-[10px] text-slate-400">{l.attempts.toLocaleString("fa-IR")} تلاش</div></Td><Td className="text-[11px]">{jdate(l.createdAt, true)}</Td>
-                  <Td>{l.status === "failed" && <ActionButton url={`/api/admin/sms/logs/${l.id}/retry`} className="btn-sm">ارسال مجدد</ActionButton>}</Td>
+                  <Td><div className="flex flex-wrap items-center gap-1">{l.status === "failed" && <><SmsLogErrorDetails log={{ event: l.event, phone: maskPhone(l.phone), provider: l.provider, body: l.body, response: l.response ?? "", attempts: l.attempts, createdAt: jdate(l.createdAt, true) }} /><ActionButton url={`/api/admin/sms/logs/${l.id}/retry`} className="btn-sm">ارسال مجدد</ActionButton></>}</div></Td>
                 </tr>
               ))}
             </Table></div>
-            <div className="space-y-2 md:hidden">{logs.map((l)=><article id={`sms-log-mobile-${l.id}`} key={l.id} className={`min-w-0 rounded-xl border p-3 ${selectedLog===String(l.id)?"border-amber-300 bg-amber-50":"border-slate-200"}`} title={`${l.body}\n\n${l.response??""}`}><div className="flex items-start justify-between gap-2"><div className="min-w-0"><b className="block break-words text-sm">{l.event}</b><span className="mt-1 block text-xs text-slate-500" dir="ltr">{maskPhone(l.phone)}</span></div><StatusBadge status={l.status}/></div><div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500"><span>{jdate(l.createdAt,true)}</span><span>{l.attempts.toLocaleString("fa-IR")} تلاش</span></div>{l.status==="failed"&&<ActionButton url={`/api/admin/sms/logs/${l.id}/retry`} className="btn-sm mt-3">ارسال مجدد</ActionButton>}</article>)}{!logs.length&&<p className="py-6 text-center text-sm text-slate-400">گزارشی ثبت نشده است.</p>}</div>
+            <div className="space-y-2 md:hidden">{logs.map((l)=><article id={`sms-log-mobile-${l.id}`} key={l.id} className={`min-w-0 rounded-xl border p-3 ${selectedLog===String(l.id)?"border-amber-300 bg-amber-50":"border-slate-200"}`} title={`${l.body}\n\n${l.response??""}`}><div className="flex items-start justify-between gap-2"><div className="min-w-0"><b className="block break-words text-sm">{l.event}</b><span className="mt-1 block text-xs text-slate-500" dir="ltr">{maskPhone(l.phone)}</span></div><StatusBadge status={l.status}/></div><div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500"><span>{jdate(l.createdAt,true)}</span><span>{l.attempts.toLocaleString("fa-IR")} تلاش</span></div>{l.status==="failed"&&<div className="mt-3 flex flex-wrap gap-2"><SmsLogErrorDetails log={{ event: l.event, phone: maskPhone(l.phone), provider: l.provider, body: l.body, response: l.response ?? "", attempts: l.attempts, createdAt: jdate(l.createdAt, true) }} /><ActionButton url={`/api/admin/sms/logs/${l.id}/retry`} className="btn-sm">ارسال مجدد</ActionButton></div>}</article>)}{!logs.length&&<p className="py-6 text-center text-sm text-slate-400">گزارشی ثبت نشده است.</p>}</div>
           </Card>
         </div>
       </div>
