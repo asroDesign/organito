@@ -1481,6 +1481,8 @@ export const marketingCampaigns = pgTable("marketing_campaigns", {
   type: text("type").notNull(), body: text("body").notNull(), groupId: integer("group_id").references(()=>customerGroups.id),
   status: text("status").notNull().default("active"), scheduleAt: timestamp("schedule_at",{withTimezone:true}), sendHour: integer("send_hour").notNull().default(9),
   rewardPercent: integer("reward_percent").notNull().default(0), minOrder: money("min_order"), validityDays: integer("validity_days").notNull().default(30),
+  smsProvider: text("sms_provider"), smsMethod: text("sms_method").notNull().default("direct"),
+  smsTemplateId: integer("sms_template_id").references(()=>smsTemplates.id,{onDelete:"set null"}), smsPatternId: text("sms_pattern_id"),
   lastRunAt: timestamp("last_run_at",{withTimezone:true}), createdAt: created(),
 });
 export const campaignDeliveries = pgTable("campaign_deliveries", {

@@ -58,13 +58,13 @@ export async function processCampaigns(){
    for(const job of jobs){budget--;
     const [live]=await db.select({status:marketingCampaigns.status}).from(marketingCampaigns).where(eq(marketingCampaigns.id,c.id));if(live?.status!=='active')break;
     if(!consented.has(job.phone)){await db.update(campaignDeliveries).set({status:'skipped',processedAt:new Date()}).where(eq(campaignDeliveries.id,job.id));continue}
-    const text=await db.transaction(async tx=>{
+    const resolved=await db.transaction(async tx=>{
      const [claimed]=await tx.update(campaignDeliveries).set({status:'sending',processedAt:new Date()}).where(and(eq(campaignDeliveries.id,job.id),eq(campaignDeliveries.status,'pending'))).returning();if(!claimed)return null;
      const reward=job.rewardCode??(c.rewardPercent>0?await issueReward(tx,c.sellerId,job.phone,c.rewardPercent,c.minOrder,c.validityDays):null);
      const body=job.body.replace(/\{\{\s*name\s*\}\}/g,job.name).replace(/\{\{\s*phone\s*\}\}/g,job.phone).replace(/\{\{\s*code\s*\}\}/g,reward??'').replace(/\{\{\s*percent\s*\}\}/g,String(c.rewardPercent))+(reward&&!job.body.includes('{{code}}')?` کد خرید بعدی: ${reward}`:'');
-     await tx.update(campaignDeliveries).set({rewardCode:reward}).where(eq(campaignDeliveries.id,job.id));return body;
-    });if(text===null)continue;
-    const status=c.sellerId===null?await sendDirectSms(`campaign:${c.id}`,job.phone,text):await sendSellerClubSms(c.sellerId,job.phone,text);
+     await tx.update(campaignDeliveries).set({rewardCode:reward}).where(eq(campaignDeliveries.id,job.id));return {body,reward};
+    });if(resolved===null)continue;
+    const status=c.sellerId===null?await sendDirectSms(`campaign:${c.id}`,job.phone,resolved.body,{name:job.name,phone:job.phone,code:resolved.reward??'',percent:String(c.rewardPercent)},c.smsProvider?{method:c.smsMethod==='pattern'?'pattern':'direct',provider:c.smsProvider,templateId:c.smsTemplateId,patternId:c.smsPatternId}:undefined):await sendSellerClubSms(c.sellerId,job.phone,resolved.body);
     await db.update(campaignDeliveries).set({status,processedAt:new Date()}).where(eq(campaignDeliveries.id,job.id));
    }
    if(['instant','scheduled'].includes(c.type)){const [{n}]=await db.select({n:sql<number>`count(*)::int`}).from(campaignDeliveries).where(and(eq(campaignDeliveries.campaignId,c.id),sql`${campaignDeliveries.status} in ('pending','sending')`));if(n===0&&(c.lastRunAt||events.length))await db.update(marketingCampaigns).set({status:'done'}).where(eq(marketingCampaigns.id,c.id))}

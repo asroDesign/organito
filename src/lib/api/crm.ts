@@ -1,6 +1,6 @@
-import { and, count, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
-import { accessRoles, users, sessions, centralLoyaltyMembers, customerGroups, customerGroupMembers, marketingCampaigns, campaignDeliveries,customerBalances,customerCreditEntries,customerWallets,centralPosSales,discountCodes,giftCards,returnRequests } from '@/db/schema';
+import { accessRoles, users, sessions, centralLoyaltyMembers, customerGroups, customerGroupMembers, marketingCampaigns, campaignDeliveries, smsTemplates,customerBalances,customerCreditEntries,customerWallets,centralPosSales,discountCodes,giftCards,returnRequests } from '@/db/schema';
 import { requireApi,hashPassword } from '../auth';
 import { PERMISSIONS, ROLES } from '../rbac';
 import { HttpError,int,str } from '../util';
@@ -8,6 +8,7 @@ import { body,idParam,type Route } from './router';
 import { audience,ownerScope } from '../crm';
 import { automaticTypes,CAMPAIGN_TYPES,dateOnly,validPhone } from '../commerce-common';
 import { audit } from '../audit';
+import { getSettings } from '../settings';
 
 export const crmRoutes:Route[]=[
  {method:'GET',pattern:'admin/users',handler:async(req)=>{
@@ -69,12 +70,55 @@ export const crmRoutes:Route[]=[
 for(const area of ['admin','seller'] as const){
  const scope=async()=>{const u=await requireApi(area==='admin'?'SMS_MANAGE':undefined);if(area==='seller'&&!u.sellerId)throw new HttpError(403,'فقط تأمین‌کننده');return{u,sellerId:area==='admin'?null:u.sellerId!}};
  crmRoutes.push(
-  {method:'GET',pattern:`${area}/crm`,handler:async()=>{const {sellerId}=await scope();const groups=await db.select().from(customerGroups).where(ownerScope(customerGroups.sellerId,sellerId));const campaigns=await db.select().from(marketingCampaigns).where(ownerScope(marketingCampaigns.sellerId,sellerId)).orderBy(desc(marketingCampaigns.id));const ids=campaigns.map(c=>c.id);const stats=ids.length?await db.select({campaignId:campaignDeliveries.campaignId,status:campaignDeliveries.status,count:sql<number>`count(*)::int`}).from(campaignDeliveries).where(inArray(campaignDeliveries.campaignId,ids)).groupBy(campaignDeliveries.campaignId,campaignDeliveries.status):[];return{groups,members:groups.length?await db.select().from(customerGroupMembers).where(inArray(customerGroupMembers.groupId,groups.map(g=>g.id))):[],people:await audience(sellerId),campaigns,stats}}},
+  {method:'GET',pattern:`${area}/crm`,handler:async()=>{
+    const {sellerId}=await scope();
+    const [groups,campaigns,people]=await Promise.all([
+      db.select().from(customerGroups).where(ownerScope(customerGroups.sellerId,sellerId)),
+      db.select().from(marketingCampaigns).where(ownerScope(marketingCampaigns.sellerId,sellerId)).orderBy(desc(marketingCampaigns.id)),
+      audience(sellerId),
+    ]);
+    const ids=campaigns.map(c=>c.id);
+    const stats=ids.length?await db.select({campaignId:campaignDeliveries.campaignId,status:campaignDeliveries.status,count:sql<number>`count(*)::int`}).from(campaignDeliveries).where(inArray(campaignDeliveries.campaignId,ids)).groupBy(campaignDeliveries.campaignId,campaignDeliveries.status):[];
+    const members=groups.length?await db.select().from(customerGroupMembers).where(inArray(customerGroupMembers.groupId,groups.map(g=>g.id))):[];
+    let smsProvider:string|null=null;
+    let smsPatterns:{id:number;title:string;event:string;patternId:string|null;body:string;variables:string[];isActive:boolean}[]=[];
+    if(sellerId===null){
+      const [config,patterns]=await Promise.all([
+        getSettings(),
+        db.select({id:smsTemplates.id,title:smsTemplates.title,event:smsTemplates.event,patternId:smsTemplates.patternId,body:smsTemplates.body,variables:smsTemplates.variables,isActive:smsTemplates.isActive}).from(smsTemplates).where(isNotNull(smsTemplates.patternId)).orderBy(desc(smsTemplates.id)),
+      ]);
+      smsProvider=config.smsProvider;
+      smsPatterns=patterns;
+    }
+    return {groups,members,people,campaigns,stats,smsProvider,smsPatterns};
+  }},
   {method:'POST',pattern:`${area}/crm/groups`,handler:async(req)=>{const {sellerId}=await scope();const b=await body(req),name=str(b.name,100);if(!name)throw new HttpError(400,'نام گروه الزامی است');const [g]=await db.insert(customerGroups).values({sellerId,name}).returning();return g}},
   {method:'PUT',pattern:`${area}/crm/groups/:id`,handler:async(req,p)=>{const {sellerId}=await scope(),id=idParam(p.id),b=await body(req);const [g]=await db.select().from(customerGroups).where(and(eq(customerGroups.id,id),ownerScope(customerGroups.sellerId,sellerId)));if(!g)throw new HttpError(404,'گروه یافت نشد');const name=str(b.name,100);if(!name||!Array.isArray(b.phones))throw new HttpError(400,'نام و اعضای گروه معتبر نیست');const known=new Set((await audience(sellerId)).map(p=>p.phone));const phones=[...new Set(b.phones.map(validPhone))];if(phones.some(p=>!known.has(p)))throw new HttpError(400,'یکی از مشتریان عضو باشگاه شما نیست');await db.transaction(async tx=>{await tx.update(customerGroups).set({name}).where(eq(customerGroups.id,id));await tx.delete(customerGroupMembers).where(eq(customerGroupMembers.groupId,id));if(phones.length)await tx.insert(customerGroupMembers).values(phones.map(phone=>({groupId:id,phone})))});return{ok:true}}},
   {method:'DELETE',pattern:`${area}/crm/groups/:id`,handler:async(_req,p)=>{const {sellerId}=await scope(),id=idParam(p.id);const used=await db.select({id:marketingCampaigns.id}).from(marketingCampaigns).where(eq(marketingCampaigns.groupId,id));if(used.length)throw new HttpError(409,'ابتدا گروه مخاطبان کمپین‌های مرتبط را تغییر دهید');await db.delete(customerGroups).where(and(eq(customerGroups.id,id),ownerScope(customerGroups.sellerId,sellerId)));return{ok:true}}},
-  {method:'POST',pattern:`${area}/crm/campaigns`,handler:async(req)=>{const {sellerId}=await scope(),b=await body(req),name=str(b.name,100),type=str(b.type,20),message=str(b.body,800),groupId=b.groupId?int(b.groupId,1):null;if(!name||message.length<3||!(type in CAMPAIGN_TYPES)||(sellerId!==null&&type==='review'))throw new HttpError(400,'اطلاعات کمپین معتبر نیست');if(groupId){const [g]=await db.select().from(customerGroups).where(and(eq(customerGroups.id,groupId),ownerScope(customerGroups.sellerId,sellerId)));if(!g)throw new HttpError(400,'گروه مخاطبان معتبر نیست')}
-   const scheduleAt=type==='scheduled'?new Date(str(b.scheduleAt,50)):null;if(scheduleAt&&(!Number.isFinite(scheduleAt.getTime())||scheduleAt<=new Date()))throw new HttpError(400,'تاریخ اجرا باید در آینده باشد');const [c]=await db.insert(marketingCampaigns).values({sellerId,name,type,body:message,groupId,scheduleAt,sendHour:int(b.sendHour??9,0,23),rewardPercent:int(b.rewardPercent??0,0,50),minOrder:int(b.minOrder??0,0),validityDays:int(b.validityDays??30,1,365)}).returning();return c}},
+  {method:'POST',pattern:`${area}/crm/campaigns`,handler:async(req)=>{
+    const {sellerId}=await scope(),b=await body(req),name=str(b.name,100),type=str(b.type,20),message=str(b.body,800),groupId=b.groupId?int(b.groupId,1):null;
+    if(!name||message.length<3||!(type in CAMPAIGN_TYPES)||(sellerId!==null&&type==='review'))throw new HttpError(400,'اطلاعات کمپین معتبر نیست');
+    if(groupId){const [g]=await db.select().from(customerGroups).where(and(eq(customerGroups.id,groupId),ownerScope(customerGroups.sellerId,sellerId)));if(!g)throw new HttpError(400,'گروه مخاطبان معتبر نیست')}
+    const scheduleAt=type==='scheduled'?new Date(str(b.scheduleAt,50)):null;
+    if(scheduleAt&&(!Number.isFinite(scheduleAt.getTime())||scheduleAt<=new Date()))throw new HttpError(400,'تاریخ اجرا باید در آینده باشد');
+    let smsProvider:string|null=null,smsMethod:'direct'|'pattern'='direct',smsTemplateId:number|null=null,smsPatternId:string|null=null;
+    if(sellerId===null){
+      const config=await getSettings();smsProvider=config.smsProvider;
+      if(b.smsProvider&&str(b.smsProvider,40)!==smsProvider)throw new HttpError(409,'سرویس پیامک تغییر کرده است؛ فهرست را تازه‌سازی و کمپین را دوباره ثبت کنید');
+      const requestedMethod=str(b.smsMethod,20)||'direct';
+      if(!['direct','pattern'].includes(requestedMethod))throw new HttpError(400,'روش ارسال پیامک معتبر نیست');
+      smsMethod=requestedMethod as 'direct'|'pattern';
+      if(smsMethod==='pattern'){
+        smsTemplateId=int(b.smsTemplateId,1);
+        const [template]=await db.select({id:smsTemplates.id,patternId:smsTemplates.patternId,variables:smsTemplates.variables}).from(smsTemplates).where(and(eq(smsTemplates.id,smsTemplateId),eq(smsTemplates.isActive,true),isNotNull(smsTemplates.patternId))).limit(1);
+        if(!template?.patternId)throw new HttpError(400,'الگوی فعال و دارای Pattern ID انتخاب کنید');
+        if(template.variables.some(name=>!['name','phone','code','percent','shop'].includes(name)))throw new HttpError(400,'پارامترهای پترن باید از متغیرهای نام، تلفن، کد، درصد یا نام فروشگاه باشند');
+        smsPatternId=template.patternId;
+      }
+    }
+    const [c]=await db.insert(marketingCampaigns).values({sellerId,name,type,body:message,groupId,scheduleAt,sendHour:int(b.sendHour??9,0,23),rewardPercent:int(b.rewardPercent??0,0,50),minOrder:int(b.minOrder??0,0),validityDays:int(b.validityDays??30,1,365),smsProvider,smsMethod,smsTemplateId,smsPatternId}).returning();
+    return c;
+  }},
   {method:'POST',pattern:`${area}/crm/campaigns/:id`,handler:async(req,p)=>{const {sellerId}=await scope(),id=idParam(p.id),b=await body(req);const [c]=await db.select().from(marketingCampaigns).where(and(eq(marketingCampaigns.id,id),ownerScope(marketingCampaigns.sellerId,sellerId)));if(!c)throw new HttpError(404,'کمپین یافت نشد');const action=str(b.action,20);if(action==='retry'){await db.update(campaignDeliveries).set({status:'pending'}).where(and(eq(campaignDeliveries.campaignId,id),eq(campaignDeliveries.status,'failed')));await db.update(marketingCampaigns).set({status:'active'}).where(eq(marketingCampaigns.id,id))}else if(['pause','resume','archive'].includes(action)){if(c.status==='done'&&!automaticTypes.includes(c.type)&&action==='resume')throw new HttpError(400,'کمپین پایان‌یافته دوباره ارسال نمی‌شود');await db.update(marketingCampaigns).set({status:action==='pause'?'paused':action==='resume'?'active':'archived'}).where(eq(marketingCampaigns.id,id))}else throw new HttpError(400,'عملیات نامعتبر');return{ok:true}}},
  );
 }

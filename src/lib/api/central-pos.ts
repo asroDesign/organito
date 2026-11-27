@@ -1,7 +1,7 @@
 import { issueReward } from "../crm";
 import { getSettings } from "../settings";
 import { isJalaliBirthday } from "../commerce-common";
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { centralBirthdaySms, centralLoyaltyMembers, loyaltyPointEntries, settings, centralPosItems, centralPosSales, posTerminals, products, productVariants, stockMovements, carriers, users, loyaltyTierHistory } from "@/db/schema";
 import { requireApi, rateLimit } from "../auth";
@@ -18,7 +18,24 @@ const normalizePhone = (v: unknown) => str(v, 20).replace(/[۰-۹]/g, d => Strin
 const parseBirthdate = (value: unknown) => { const raw=str(value,10); if(!raw)return null; const date=new Date(`${raw}T12:00:00.000Z`); if(!/^\d{4}-\d{2}-\d{2}$/.test(raw)||Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==raw)throw new HttpError(400,"تاریخ تولد معتبر نیست"); return date; };
 const validCampaignDate = (value: string) => { const d=new Date(`${value}T12:00:00.000Z`); return /^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===value; };
 export const centralPosRoutes: Route[] = [
- { method:"GET", pattern:"admin/loyalty", handler:async()=>{await requireApi("SMS_MANAGE");return db.select().from(centralLoyaltyMembers).orderBy(desc(centralLoyaltyMembers.updatedAt)).limit(2000)}},
+ { method:"GET", pattern:"admin/loyalty", handler:async(req)=>{
+    await requireApi("SMS_MANAGE");
+    const params=req.nextUrl.searchParams;
+    const requestedPage=Math.max(1,Math.floor(Number(params.get("page"))||1));
+    const requestedSize=Number(params.get("pageSize"));
+    const pageSize=[10,25,50,100].includes(requestedSize)?requestedSize:25;
+    const search=str(params.get("search"),100).trim();
+    const condition=search?or(ilike(centralLoyaltyMembers.name,`%${search}%`),ilike(centralLoyaltyMembers.phone,`%${search}%`)):undefined;
+    const [summaryRows,matchingRows]=await Promise.all([
+      db.select({total:count(),consented:sql<number>`count(*) filter (where ${centralLoyaltyMembers.smsConsent})::int`,withBirthdate:sql<number>`count(*) filter (where ${centralLoyaltyMembers.birthdate} is not null)::int`}).from(centralLoyaltyMembers),
+      condition?db.select({total:count()}).from(centralLoyaltyMembers).where(condition):Promise.resolve(null),
+    ]);
+    const summary=summaryRows[0];
+    const total=Number(matchingRows?.[0]?.total??summary?.total??0);
+    const page=Math.min(requestedPage,Math.max(1,Math.ceil(total/pageSize)));
+    const members=await db.select().from(centralLoyaltyMembers).where(condition).orderBy(desc(centralLoyaltyMembers.updatedAt),desc(centralLoyaltyMembers.id)).limit(pageSize).offset((page-1)*pageSize);
+    return {members,total,page,pageSize,summary:{total:Number(summary?.total??0),consented:Number(summary?.consented??0),withBirthdate:Number(summary?.withBirthdate??0)}};
+  }},
  { method:"GET", pattern:"admin/loyalty/tiers", handler:async()=>{await requireApi("SMS_MANAGE");const cfg=await getSettings();const [history,memberCounts,userCounts]=await Promise.all([db.select({event:loyaltyTierHistory,name:users.name}).from(loyaltyTierHistory).leftJoin(users,eq(users.id,loyaltyTierHistory.userId)).orderBy(desc(loyaltyTierHistory.createdAt)).limit(100),db.select({tier:centralLoyaltyMembers.loyaltyTier,count:sql<number>`count(*)::int`}).from(centralLoyaltyMembers).groupBy(centralLoyaltyMembers.loyaltyTier),db.select({tier:users.loyaltyTier,count:sql<number>`count(*)::int`}).from(users).where(eq(users.role,"customer")).groupBy(users.loyaltyTier)]);return{enabled:Number(cfg.loyaltyTiersEnabled)===1,tiers:normalizeLoyaltyTiers(cfg.loyaltyTierRules),history,memberCounts,userCounts}}},
  { method:"PUT", pattern:"admin/loyalty/tiers", handler:async(req,_p,meta)=>{const admin=await requireApi("SMS_MANAGE"),b=await body(req);if(!Array.isArray(b.tiers)||b.tiers.length!==3)throw new HttpError(400,"هر سه سطح برنزی، نقره‌ای و طلایی را وارد کنید");const expected=["bronze","silver","gold"],tiers=b.tiers.map((raw,i)=>{const row=raw as Record<string,unknown>;if(row.code!==expected[i])throw new HttpError(400,"ترتیب سطوح باید برنزی، نقره‌ای و طلایی باشد");const minimumSpend=int(row.minimumSpend,0,1_000_000_000_000),multiplier=Number(row.pointsMultiplierBps),name=str(row.name,32);if(!name||!Number.isInteger(multiplier)||multiplier<10000||multiplier>50000)throw new HttpError(400,"نام سطح یا ضریب امتیاز معتبر نیست");return{code:expected[i],name,minimumSpend,pointsMultiplierBps:multiplier}});if(tiers[0].minimumSpend!==0||tiers[1].minimumSpend<tiers[0].minimumSpend||tiers[2].minimumSpend<tiers[1].minimumSpend)throw new HttpError(400,"حدنصاب خرید باید از سطح برنزی به طلایی افزایشی باشد");const enabled=b.enabled===true;const [old]=await db.select().from(settings).where(eq(settings.key,"loyaltyTierRules"));await db.transaction(async tx=>{await tx.insert(settings).values([{key:"loyaltyTierRules",value:tiers},{key:"loyaltyTiersEnabled",value:enabled?1:0}]).onConflictDoUpdate({target:settings.key,set:{value:sql`excluded.value`}});await audit(tx,{userId:admin.id,...meta},"admin.loyalty_tiers.update","settings",null,old?.value??null,{enabled,tiers})});return{ok:true,enabled,tiers}}},
  { method:"POST", pattern:"admin/loyalty/members", handler:async(req,_p,meta)=>{const user=await requireApi("SMS_MANAGE"),b=await body(req),name=str(b.name,100),phone=normalizePhone(b.phone),birthdate=parseBirthdate(b.birthdate);if(!name)throw new HttpError(400,"نام مشتری الزامی است");if(!/^09\d{9}$/.test(phone))throw new HttpError(400,"شماره همراه معتبر وارد کنید");const [member]=await db.insert(centralLoyaltyMembers).values({name,phone,birthdate,smsConsent:b.smsConsent===true}).onConflictDoUpdate({target:centralLoyaltyMembers.phone,set:{name,...(birthdate?{birthdate}:{}),smsConsent:sql`${centralLoyaltyMembers.smsConsent} OR ${b.smsConsent===true}`,updatedAt:new Date()}}).returning();await audit(db,{userId:user.id,...meta},"admin.loyalty_member","central_loyalty_member",member.id,null,{name,phone,smsConsent:member.smsConsent});return{ok:true,id:member.id}}},

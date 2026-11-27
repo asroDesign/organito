@@ -291,61 +291,58 @@ export async function retryLog(logId: number) {
 export { maskPhone };
 
 /** متن پیام باشگاه مشتریان را با پنل مستقل همان تأمین‌کننده ارسال و ثبت می‌کند. */
-export async function sendDirectSms(event: string, phone: string, body: string, vars: Record<string, string | number> = {}): Promise<"sent" | "simulated" | "failed"> {
-  const settings = await getSettings();
-  body = renderTemplate(body, { ...vars, shop: settings.siteName });
-  body = siteBrandText(body, settings.siteName);
-  const provider = settings.smsProvider;
-  const [eventTemplate] = await db.select().from(smsTemplates).where(eq(smsTemplates.event, event));
-  if (eventTemplate?.isActive && eventTemplate.patternId) {
-    const dynamicVars: Record<string, string | number> = { ...vars, shop: settings.siteName };
-    const patternVars = Object.fromEntries(eventTemplate.variables.filter((name) => dynamicVars[name] !== undefined).map((name) => [name, dynamicVars[name]]));
-    const result = await deliver(event, phone, provider, eventTemplate.patternId, body, patternVars, provider === "melipayamak" ? settings.smsPassword : settings.smsApiKey, { ...normalizeParameterMap(settings.smsirParameterMap), ...(eventTemplate.parameterMap ?? {}) }, settings.smsSender, settings.smsUsername, settings.siteUrl);
-    return result;
+type DirectSmsOptions={method?:"direct"|"pattern";provider?:string|null;templateId?:number|null;patternId?:string|null};
+
+export async function sendDirectSms(event:string,phone:string,body:string,vars:Record<string,string|number>={},options?:DirectSmsOptions):Promise<"sent"|"simulated"|"failed">{
+  const settings=await getSettings();
+  const dynamicVars:Record<string,string|number>={...vars,shop:settings.siteName};
+  body=siteBrandText(renderTemplate(body,dynamicVars),settings.siteName);
+  const provider=settings.smsProvider;
+  const logBody=event.startsWith("otp")?body.replace(/\d{4,6}/g,"*****"):body;
+  const recordFailure=async(expectedProvider:string,response:string)=>{
+    try{await db.insert(smsLogs).values({event,phone,provider:expectedProvider,body:logBody,status:"failed",response,attempts:1})}catch{}
+    return "failed" as const;
+  };
+  if(options?.provider&&options.provider!==provider){
+    return recordFailure(options.provider,`درگاه زمان ساخت کمپین (${options.provider}) با درگاه فعال فعلی (${provider}) یکسان نیست؛ تنظیمات را بررسی کنید.`);
   }
-  let status: "sent" | "simulated" | "failed" = "failed", response = "";
-  try {
-    if (provider === "kavenegar") {
-      const key = settings.smsApiKey || process.env.KAVENEGAR_API_KEY;
-      if (!key) { status = "simulated"; response = "کلید کاوه‌نگار تنظیم نشده؛ شبیه‌سازی شد"; }
-      else {
-        const r = await fetch(`https://api.kavenegar.com/v1/${encodeURIComponent(key)}/sms/send.json`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ receptor: phone, message: body, ...(settings.smsSender ? { sender: settings.smsSender } : {}) }), signal: AbortSignal.timeout(10000), cache: "no-store" });
-        response = (await r.text()).slice(0, 500); status = r.ok ? "sent" : "failed";
-      }
-    } else if (provider === "ghasedak") {
-      const key = settings.smsApiKey || process.env.GHASEDAK_API_KEY;
-      if (!key) { status = "simulated"; response = "کلید قاصدک تنظیم نشده؛ شبیه‌سازی شد"; }
-      else {
-        const result = await callProvider("ghasedak", phone, null, body, {}, key, "", randomUUID(), settings.smsSender);
-        response = result.response; status = result.ok ? (result.simulated ? "simulated" : "sent") : "failed";
-      }
-    } else if (provider === "mediana") {
-      const result = await callProvider("mediana", phone, null, body, {}, settings.smsApiKey || process.env.MEDIANA_API_KEY || "", "", randomUUID(), settings.smsSender);
-      response = result.response; status = result.ok ? (result.simulated ? "simulated" : "sent") : "failed";
-    } else if (provider === "ippanel") {
-      const result = await callIppanel(phone, null, body, {}, settings.smsApiKey || process.env.IPPANEL_API_KEY || "", "", settings.smsSender || process.env.IPPANEL_SENDER_NUMBER || "");
-      response = result.response; status = result.ok ? (result.simulated ? "simulated" : "sent") : "failed";
-    } else if (provider === "melipayamak") {
-      const result = await callProvider("melipayamak", phone, null, body, {}, settings.smsPassword, "", randomUUID(), settings.smsSender, settings.smsUsername);
-      response = result.response; status = result.ok ? (result.simulated ? "simulated" : "sent") : "failed";
-    } else if (provider === "smsir") {
-      const key = settings.smsApiKey || process.env.SMSIR_API_KEY;
-      if (!key) { status = "simulated"; response = "کلید SMS.ir تنظیم نشده؛ شبیه‌سازی شد"; }
-      else {
-        if (eventTemplate?.isActive && eventTemplate.patternId && /^\d+$/.test(eventTemplate.patternId)) {
-          const parameterNames = extractVars(eventTemplate.body);
-          const templateVars = Object.fromEntries(parameterNames.filter((name) => vars[name] !== undefined).map((name) => [name, vars[name]]));
-          const result = await callProvider("smsir", phone, eventTemplate.patternId, body, templateVars, key, settings.smsirParameterMap);
-          response = result.response; status = result.ok ? (result.simulated ? "simulated" : "sent") : "failed";
-        } else {
-          const r = await fetch("https://api.sms.ir/v1/send", { method: "POST", headers: { "Content-Type": "application/json", "X-API-KEY": key }, body: JSON.stringify({ lineNumber: Number((settings.smsSender ?? "").replace(/\D/g, "")) || 30007732000000, messageText: body, mobiles: [phone] }), signal: AbortSignal.timeout(10000), cache: "no-store" });
-          response = (await r.text()).slice(0, 500); const parsed = (() => { try { return JSON.parse(response); } catch { return null; } })(); status = r.ok && (parsed?.status === 1 || parsed?.status === 2) ? "sent" : "failed";
-        }
-      }
-    } else response = "سرویس پیامک ناشناخته است";
-  } catch (error) { response = (error as Error).message.slice(0, 500); }
-  const logBody = event.startsWith("otp") ? body.replace(/\d{4,6}/g, "*****") : body;
-  try { await db.insert(smsLogs).values({ event, phone, provider, body: logBody, status, response, attempts: 1 }); } catch {}
+  if(options?.method==="pattern"){
+    const [template]=options.templateId?await db.select().from(smsTemplates).where(eq(smsTemplates.id,options.templateId)).limit(1):[];
+    if(!template?.isActive||!template.patternId||!options.patternId){
+      return recordFailure(provider,"الگوی ذخیره‌شدهٔ این کمپین حذف یا غیرفعال شده است؛ کمپین را با یک پترن فعال دوباره تنظیم کنید.");
+    }
+    const patternVars=Object.fromEntries(template.variables.filter(name=>dynamicVars[name]!==undefined).map(name=>[name,dynamicVars[name]]));
+    return deliver(event,phone,provider,options.patternId,body,patternVars,provider==="melipayamak"?settings.smsPassword:settings.smsApiKey,{...normalizeParameterMap(settings.smsirParameterMap),...(template.parameterMap??{})},settings.smsSender,settings.smsUsername,settings.siteUrl);
+  }
+  let eventTemplate:typeof smsTemplates.$inferSelect|undefined;
+  if(options?.method!=="direct") [eventTemplate]=await db.select().from(smsTemplates).where(eq(smsTemplates.event,event));
+  if(options?.method!=="direct"&&eventTemplate?.isActive&&eventTemplate.patternId){
+    const patternVars=Object.fromEntries(eventTemplate.variables.filter(name=>dynamicVars[name]!==undefined).map(name=>[name,dynamicVars[name]]));
+    return deliver(event,phone,provider,eventTemplate.patternId,body,patternVars,provider==="melipayamak"?settings.smsPassword:settings.smsApiKey,{...normalizeParameterMap(settings.smsirParameterMap),...(eventTemplate.parameterMap??{})},settings.smsSender,settings.smsUsername,settings.siteUrl);
+  }
+  let status:"sent"|"simulated"|"failed"="failed",response="";
+  try{
+    if(provider==="kavenegar"){
+      const key=settings.smsApiKey||process.env.KAVENEGAR_API_KEY;
+      if(!key){status="simulated";response="کلید کاوه‌نگار تنظیم نشده؛ شبیه‌سازی شد"}
+      else{const r=await fetch(`https://api.kavenegar.com/v1/${encodeURIComponent(key)}/sms/send.json`,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:new URLSearchParams({receptor:phone,message:body,...(settings.smsSender?{sender:settings.smsSender}:{})}),signal:AbortSignal.timeout(10000),cache:"no-store"});response=(await r.text()).slice(0,500);status=r.ok?"sent":"failed"}
+    }else if(provider==="ghasedak"){
+      const key=settings.smsApiKey||process.env.GHASEDAK_API_KEY;
+      if(!key){status="simulated";response="کلید قاصدک تنظیم نشده؛ شبیه‌سازی شد"}
+      else{const result=await callProvider("ghasedak",phone,null,body,{},key,"",randomUUID(),settings.smsSender);response=result.response;status=result.ok?(result.simulated?"simulated":"sent"):"failed"}
+    }else if(provider==="mediana"){
+      const result=await callProvider("mediana",phone,null,body,{},settings.smsApiKey||process.env.MEDIANA_API_KEY||"","",randomUUID(),settings.smsSender);response=result.response;status=result.ok?(result.simulated?"simulated":"sent"):"failed";
+    }else if(provider==="ippanel"){
+      const result=await callIppanel(phone,null,body,{},settings.smsApiKey||process.env.IPPANEL_API_KEY||"","",settings.smsSender||process.env.IPPANEL_SENDER_NUMBER||"");response=result.response;status=result.ok?(result.simulated?"simulated":"sent"):"failed";
+    }else if(provider==="melipayamak"){
+      const result=await callProvider("melipayamak",phone,null,body,{},settings.smsPassword,"",randomUUID(),settings.smsSender,settings.smsUsername);response=result.response;status=result.ok?(result.simulated?"simulated":"sent"):"failed";
+    }else if(provider==="smsir"){
+      const key=settings.smsApiKey||process.env.SMSIR_API_KEY;
+      if(!key){status="simulated";response="کلید SMS.ir تنظیم نشده؛ شبیه‌سازی شد"}
+      else{const r=await fetch("https://api.sms.ir/v1/send",{method:"POST",headers:{"Content-Type":"application/json","X-API-KEY":key},body:JSON.stringify({lineNumber:Number((settings.smsSender??"").replace(/\D/g,""))||30007732000000,messageText:body,mobiles:[phone]}),signal:AbortSignal.timeout(10000),cache:"no-store"});response=(await r.text()).slice(0,500);const parsed=(()=>{try{return JSON.parse(response)}catch{return null}})();status=r.ok&&(parsed?.status===1||parsed?.status===2)?"sent":"failed"}
+    }else response="سرویس پیامک ناشناخته است";
+  }catch(error){response=(error as Error).message.slice(0,500)}
+  try{await db.insert(smsLogs).values({event,phone,provider,body:logBody,status,response,attempts:1})}catch{}
   return status;
 }
 
