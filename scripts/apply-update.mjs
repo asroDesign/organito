@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, verify, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -152,7 +152,19 @@ try {
     }
     buildDir = `.next-update-${id}`;
     await status('applying', 'نسخهٔ تازه در پوشهٔ موقت build می‌شود.');
-    await run('yarn', ['build'], { ...process.env, NEXT_DIST_DIR: buildDir });
+    const deploymentEnv = { ...process.env, NEXT_DEPLOYMENT_ID: manifest.version };
+    await mkdir(path.join(root, buildDir), { recursive: true });
+    const nextVersion = JSON.parse(await readFile(path.join(root, 'node_modules', 'next', 'package.json'), 'utf8')).version;
+    try {
+      const cachedNextVersion = (await readFile(path.join(root, '.next', 'organito-turbopack-version'), 'utf8')).trim();
+      if (cachedNextVersion === nextVersion) {
+        await cp(path.join(root, '.next', 'cache', 'turbopack'), path.join(root, buildDir, 'cache', 'turbopack'), { recursive: true, force: true });
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    await run('yarn', ['build'], { ...deploymentEnv, NEXT_DIST_DIR: buildDir });
+    await writeFile(path.join(root, buildDir, 'organito-turbopack-version'), nextVersion);
 
     await status('applying', 'پشتیبان دیتابیس آماده است؛ migrationهای افزایشی اجرا می‌شوند.');
     migrationsAttempted = true;
@@ -163,10 +175,11 @@ try {
     await rename(path.join(root, buildDir), path.join(root, '.next'));
     newBuildInstalled = true;
     await status('applying', 'فایل build جدید فعال شد؛ سرویس با PM2 بارگذاری مجدد می‌شود.');
-    await run('pm2', ['reload', process.env.UPDATE_PM2_APP || 'organito-app', '--update-env']);
+    await run('pm2', ['reload', process.env.UPDATE_PM2_APP || 'organito-app', '--update-env'], deploymentEnv);
     await status('applying', 'در حال بررسی پاسخ سرویس و اتصال دیتابیس پس از راه‌اندازی مجدد.');
     await waitForHealth();
     await writeFile(currentVersionPath, JSON.stringify({ version: manifest.version, appliedAt: new Date().toISOString() }), { mode: 0o600 });
+    await run('pm2', ['save'], deploymentEnv).catch(() => null);
     await status('applied', `به‌روزرسانی ${manifest.version} با موفقیت انجام شد. نسخهٔ قبلی و پشتیبان دیتابیس در بخش نسخه‌های پشتیبان نگهداری شد.`);
   } finally { await rm(lock, { force: true }); }
 } catch (error) {

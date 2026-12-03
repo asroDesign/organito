@@ -1,6 +1,27 @@
 import type { NextConfig } from "next";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+function savedDeploymentId() {
+  try {
+    const updatesDir = path.resolve(process.env.UPDATE_STORAGE_DIR || path.join(process.cwd(), "storage", "updates"));
+    const release = JSON.parse(readFileSync(path.join(updatesDir, "current-version.json"), "utf8")) as { version?: unknown };
+    return typeof release.version === "string" && release.version.trim() ? release.version.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const deploymentId = process.env.NEXT_DEPLOYMENT_ID?.trim()
+  || process.env.DEPLOYMENT_VERSION?.trim()
+  || process.env.GIT_SHA?.trim()
+  || process.env.APP_VERSION?.trim()
+  || savedDeploymentId();
 
 const nextConfig: NextConfig = {
+  // Detect stale browser bundles during self-hosted rolling updates so Next can
+  // hard-reload clients instead of sending actions from the previous release.
+  ...(deploymentId ? { deploymentId } : {}),
   // Keep generated metadata in <head> for every user agent (including Lighthouse
   // and browser audits), instead of streaming it into <body> after the first HTML.
   htmlLimitedBots: /.*/,
@@ -28,8 +49,10 @@ const nextConfig: NextConfig = {
     // Pages are loaded when first requested instead of all being retained at boot.
     cpus: 2,
     preloadEntriesOnStart: false,
-    // Keep Turbopack's peak working set bounded during production builds (bytes).
-    turbopackMemoryLimit: 2 * 1024 * 1024 * 1024,
+    // Reserve more RAM for the live app and database while an update build runs.
+    turbopackMemoryLimit: 1536 * 1024 * 1024,
+    // Keep compiler artifacts on disk so the update worker can reuse them.
+    turbopackFileSystemCacheForBuild: true,
     // Turbopack's persistent dev cache can get corrupted (notably on Windows / paths with spaces),
     // after which every compile panics with `PoisonError` in turbopack_ctx.rs. Disabling it keeps dev stable.
     turbopackFileSystemCacheForDev: false,
