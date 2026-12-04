@@ -17,8 +17,6 @@ const normalizePhone = (value: unknown) => str(value, 30)
   .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
   .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
   .replace(/\D/g, "").replace(/^0098/, "0").replace(/^98/, "0").replace(/^9/, "09");
-const smsConfigured = async () => { const s = await getSettings(); if (s.smsProvider === "ippanel") return !!(s.smsApiKey || process.env.IPPANEL_API_KEY) && !!(s.smsSender || process.env.IPPANEL_SENDER_NUMBER); return s.smsProvider === "melipayamak" ? !!(s.smsUsername || process.env.MELIPAYAMAK_USERNAME) && !!(s.smsPassword || process.env.MELIPAYAMAK_PASSWORD) : !!s.smsApiKey || (s.smsProvider === "kavenegar" ? !!process.env.KAVENEGAR_API_KEY : s.smsProvider === "ghasedak" ? !!process.env.GHASEDAK_API_KEY : s.smsProvider === "mediana" ? !!process.env.MEDIANA_API_KEY : !!process.env.SMSIR_API_KEY); };
-
 async function assertProduct(id: number) {
   const [p] = await db.select({ id: products.id, nameFa: products.nameFa, status: products.status, ownerSellerId: products.ownerSellerId, slug: products.slug }).from(products).where(eq(products.id, id));
   if (!p || !["active", "out_of_stock"].includes(p.status)) throw new HttpError(404, "محصول یافت نشد");
@@ -200,13 +198,20 @@ export const communityRoutes: Route[] = [
     if (last && Date.now() - last.createdAt.getTime() < 60_000) throw new HttpError(429, "برای دریافت مجدد کد، یک دقیقه صبر کنید");
     const code = String(randomInt(10000, 100000));
     await db.update(otpCodes).set({ used: true }).where(and(eq(otpCodes.phone, phone), eq(otpCodes.used, false)));
-    await db.insert(otpCodes).values({ phone, codeHash: hashOtp(phone, code), expiresAt: new Date(Date.now() + 120_000), ip: m.ip });
+    const [otp] = await db.insert(otpCodes).values({ phone, codeHash: hashOtp(phone, code), expiresAt: new Date(Date.now() + 120_000), ip: m.ip }).returning({ id: otpCodes.id });
     const [u] = await db.select({ id: users.id, isActive: users.isActive }).from(users).where(eq(users.phone, phone));
     if (u && !u.isActive) throw new HttpError(403, "حساب کاربری شما غیرفعال است");
-    const configured = await smsConfigured();
-    await sendSms("otp_login", phone, { code }, true);
+    const delivery = await sendSms("otp_login", phone, { code }, true);
+    if (delivery.status !== "sent" && delivery.status !== "partial") {
+      if (delivery.status === "simulated" && process.env.NODE_ENV !== "production") {
+        const s = await getSettings();
+        return { ok: true, isNew: !u, ttl: 120, canSellerSignup: b.sellerIntent === true && !!(s.multiVendor && s.allowSellerSignup), devCode: code, devNote: "سرویس پیامک تنظیم نشده؛ کد فقط در محیط توسعه نمایش داده می‌شود." };
+      }
+      await db.update(otpCodes).set({ used: true }).where(eq(otpCodes.id, otp.id));
+      throw new HttpError(503, delivery.status === "simulated" ? "سرویس پیامک برای ارسال کد ورود پیکربندی نشده است" : "ارسال کد ورود ناموفق بود؛ تنظیمات سرویس و پترن پیامک را بررسی کنید");
+    }
     const s = await getSettings();
-    return { ok: true, isNew: !u, ttl: 120, canSellerSignup: b.sellerIntent === true && !!(s.multiVendor && s.allowSellerSignup), ...(configured ? {} : { devCode: code, devNote: "سرویس پیامک تنظیم نشده؛ کد برای آزمایش نمایش داده می‌شود." }) };
+    return { ok: true, isNew: !u, ttl: 120, canSellerSignup: b.sellerIntent === true && !!(s.multiVendor && s.allowSellerSignup) };
   } },
   { method: "POST", pattern: "auth/otp/verify", handler: async (req, _p, m) => {
     const b = await body(req);
