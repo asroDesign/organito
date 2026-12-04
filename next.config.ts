@@ -1,22 +1,9 @@
 import type { NextConfig } from "next";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
-function savedDeploymentId() {
-  try {
-    const updatesDir = path.resolve(process.env.UPDATE_STORAGE_DIR || path.join(process.cwd(), "storage", "updates"));
-    const release = JSON.parse(readFileSync(path.join(updatesDir, "current-version.json"), "utf8")) as { version?: unknown };
-    return typeof release.version === "string" && release.version.trim() ? release.version.trim() : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 const deploymentId = process.env.NEXT_DEPLOYMENT_ID?.trim()
   || process.env.DEPLOYMENT_VERSION?.trim()
   || process.env.GIT_SHA?.trim()
-  || process.env.APP_VERSION?.trim()
-  || savedDeploymentId();
+  || process.env.APP_VERSION?.trim();
 
 const nextConfig: NextConfig = {
   // Detect stale browser bundles during self-hosted rolling updates so Next can

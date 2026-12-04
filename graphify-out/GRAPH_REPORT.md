@@ -1,17 +1,17 @@
 # Graph Report - organo-marketplace-shop  (2026-12-04)
 
 ## Corpus Check
-- 591 files · ~339,310 words
+- 591 files · ~339,324 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 9 file(s) not represented in the graph (top: (none) 4, .css 2, .example 1)
 
 ## Summary
-- 2997 nodes · 10938 edges · 187 communities (141 shown, 46 thin omitted)
+- 2997 nodes · 10936 edges · 179 communities (133 shown, 46 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 23 edges (avg confidence: 0.82)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7c7ebec2`
+- Built from commit: `3b170950`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -20,19 +20,19 @@
 - central-pos.ts
 - Homepage Content Builder
 - PickupManager.tsx
-- LabelView.tsx
+- PublicFormEmbed.tsx
 - products/[slug]/page.tsx
-- next
+- toast
 - schema.ts
 - jdate
 - ProductForm.tsx
-- HttpError
+- orders.ts
 - extra.ts
 - Product Forms and Media
 - Persian Dates and Accounting
-- settings/page.tsx
+- faNum
 - Database and Audit Migrations
-- analytics-report.ts
+- api/crm.ts
 - Store Header and Footer
 - api/gateway.ts
 - requirePage
@@ -41,7 +41,7 @@
 - Cart and Customer Checkout
 - Legacy Commerce Import
 - audit/page.tsx
-- faNum
+- auth.ts
 - SEO and Page Rendering
 - util.ts
 - Feature Gap Documentation
@@ -50,10 +50,10 @@
 - services/gateway.ts
 - Warehouse Inventory Schema
 - Inventory Document Forms
-- media-processing.ts
-- api/crm.ts
-- toast
-- util.ts
+- public.ts
+- PriceEditor.tsx
+- api
+- JsonForm
 - Update Management API
 - blog/[slug]/page.tsx
 - Database Update Tooling
@@ -68,7 +68,7 @@
 - POS Database Schema
 - Marketing and Loyalty Domains
 - TypeScript Configuration
-- Update Package Utilities
+- SellerKycForm.tsx
 - Procurement and Consignment
 - Commerce and Finance Docs
 - Runtime Dependencies
@@ -91,8 +91,8 @@
 - Product and Order Schema
 - Inventory POS Documentation
 - Brand Cache and Pages
-- update-package.ts
-- watermark.ts
+- SiteMenuManager.tsx
+- export/route.ts
 - Torobpay Gateway
 - admin/page.tsx
 - Rich Text Editor
@@ -103,24 +103,19 @@
 - app/page.tsx
 - Warehouse Operations Docs
 - Seller Marketplace
-- MapPicker.tsx
+- analytics-report.ts
 - Payment Gateway Documentation
 - Inventory Document Workflow
 - Map Address Picker
 - app/brands/page.tsx
 - VariantDiscountForm.tsx
 - MediaLibraryClient.tsx
-- xlsx.ts
 - SellerLoyaltyClient.tsx
 - Customer Alerts
-- InventoryConsumablesManager.tsx
 - Seller Verification Forms
 - Site Menu Administration
 - Content Page Revisions
-- SellerKycForm.tsx
 - Abandoned Cart Tracking
-- auth.ts
-- Customer Withdrawal Management
 - saman.ts
 - Saman Gateway
 - POS Terminal Migration
@@ -129,7 +124,7 @@
 - Q: MASTER PROMPT 07 — audit Organo consignment inventory and accounting patterns as a Business OS reference
 - Q: MASTER PROMPT 08 — audit Organo inventory receipt, inter-warehouse transfer, returns and accounting patterns as reference
 - Q: Compare Organo inventory and accounting reference patterns for MASTER PROMPT 09A
-- CustomerAlertManager.tsx
+- next
 - Analytics Consent Events
 - Order Consumption Costs
 - Specification Gaps and Refunds
@@ -141,14 +136,12 @@
 - Legacy Import Mapping
 - vandar.ts
 - Customer Loyalty Tiers
-- SiteMenuManager.tsx
 - Fresh Produce Display
 - Nextpay Gateway
 - Active Session Security
 - Admin Activity Feed
 - Secure Admin Updates
 - Blog Editorial Workflow
-- export/route.ts
 - Foreign Exchange Pricing Docs
 - payment-gateways.ts
 - Product Comparison Feature
@@ -167,7 +160,6 @@
 - Product Detail Migration
 - Supply Quotation Expiry
 - shipping-weight.ts
-- engines
 
 ## God Nodes (most connected - your core abstractions)
 1. `requirePage()` - 227 edges
@@ -184,12 +176,12 @@
 ## Surprising Connections (you probably didn't know these)
 - `Organo organic marketplace` --references--> `Project documentation map`  [EXTRACTED]
   README.md → project-docs/README.md
-- `lines()` --calls--> `str()`  [EXTRACTED]
-  src/lib/api/community.ts → src/lib/util.ts
-- `normalizePhone()` --calls--> `str()`  [EXTRACTED]
-  src/lib/api/community.ts → src/lib/util.ts
-- `assertProduct()` --calls--> `HttpError`  [EXTRACTED]
-  src/lib/api/community.ts → src/lib/util.ts
+- `products_deleted_at` --indexes--> `"products"`  [EXTRACTED]
+  drizzle/0052_content_trash.sql → drizzle/0000_init.sql
+- `AppearancePage()` --calls--> `Palette`  [EXTRACTED]
+  src/app/admin/appearance/page.tsx → src/components/AppearanceSettings.tsx
+- `submit()` --indirect_call--> `sourceReference()`  [INFERRED]
+  src/components/DigikalaProductImporter.tsx → src/lib/api/product-import.ts
 - `pctToBps()` --calls--> `HttpError`  [EXTRACTED]
   src/lib/api/affiliates.ts → src/lib/util.ts
 
@@ -204,7 +196,7 @@
 - **عملیاتی‌سازی قالب در چند ارائه‌دهنده پیامک** — docs_development_mediana_sms_implementation_mediana_sms_provider, docs_development_melipayamak_sms_implementation_melipayamak_sms_provider, docs_development_sms_pattern_operational_implementation_ippanel_provider, docs_development_sms_pattern_operational_implementation_sms_pattern_templates [INFERRED 0.85]
 - **Server verified payment flows** — docs_development_all_payment_gateways_batch_payment_gateway_verification, docs_development_behpardakht_implementation_behpardakht_server_side_verification, docs_development_digipay_implementation_digipay_upg_verification [INFERRED 0.85]
 
-## Communities (187 total, 46 thin omitted)
+## Communities (179 total, 46 thin omitted)
 
 ### Community 0 - "API Routing and Errors"
 Cohesion: 0.04
@@ -222,17 +214,17 @@ Nodes (59): dynamic, HomeBuilderPage(), metadata, BuilderPreview(), dynamic, met
 Cohesion: 0.31
 Nodes (8): blank(), Center, days, defaults(), formatDate(), Hours, PickupManager(), PickupOrder
 
-### Community 4 - "LabelView.tsx"
-Cohesion: 0.11
-Nodes (27): LabelsPage(), BarcodeDesignManager(), save(), Initial, api(), InvoiceDesigner(), save(), LabelDesigner() (+19 more)
+### Community 4 - "PublicFormEmbed.tsx"
+Cohesion: 0.43
+Nodes (5): FormData, PublicFormEmbed(), FormData, PublicFormView(), PublicFormField
 
 ### Community 5 - "products/[slug]/page.tsx"
 Cohesion: 0.12
 Nodes (37): Moderation(), ST, generateMetadata(), load, ORG, ProductPage(), BuyBox(), Choice (+29 more)
 
-### Community 6 - "next"
-Cohesion: 0.06
-Nodes (26): next, react, Customer, Mode, Palette, paletteLabels, ProductDraft, starter (+18 more)
+### Community 6 - "toast"
+Cohesion: 0.05
+Nodes (51): LabelsPage(), A, AccountManager(), CASH_TYPES, DetailManager(), Dt, LEVELS, TYPES (+43 more)
 
 ### Community 7 - "schema.ts"
 Cohesion: 0.05
@@ -246,7 +238,7 @@ Nodes (51): JournalList(), AnalyticsPage(), AdminBlogPage(), Discounts(), Festiv
 Cohesion: 0.11
 Nodes (27): EditProduct(), NewProduct(), SellerEditProduct(), SellerNewProduct(), combos(), Compat, DeliveryEditor(), F() (+19 more)
 
-### Community 10 - "HttpError"
+### Community 10 - "orders.ts"
 Cohesion: 0.05
 Nodes (102): Address, Compat, incompleteCarts, inventoryConsignmentLots, inventoryConsignmentUsages, inventoryDocuments, inventoryParties, inventoryProductConsumables (+94 more)
 
@@ -255,24 +247,24 @@ Cohesion: 0.10
 Nodes (33): metadata, accounts, detailAccounts, journalEntries, journalLines, posTerminals, sellerSmsSettings, smsLogs (+25 more)
 
 ### Community 12 - "Product Forms and Media"
-Cohesion: 0.11
-Nodes (25): BlogPostForm(), BlogPostInput, EMPTY, CategoryManager(), FAQ, Row, ImageUploader(), refreshLibrary() (+17 more)
+Cohesion: 0.13
+Nodes (21): BlogPostForm(), BlogPostInput, EMPTY, ImageUploader(), refreshLibrary(), saveLibraryEdit(), setUploadDestination(), toggleLibraryImage() (+13 more)
 
 ### Community 13 - "Persian Dates and Accounting"
 Cohesion: 0.10
 Nodes (37): Carrier, CentralPosShipmentActions(), FestivalCreateForm(), FestivalEditButton(), FestivalForm(), submit(), FestivalInitial, Product (+29 more)
 
-### Community 14 - "settings/page.tsx"
-Cohesion: 0.17
-Nodes (13): SettingsPage(), HeroEditor(), PaymentAccount, PosTerminalManager(), Terminal, ProductType, ProductTypeManager(), save() (+5 more)
+### Community 14 - "faNum"
+Cohesion: 0.11
+Nodes (35): Accounting(), ArAp(), Bal, CostAccounting(), DetailReport(), Ledger(), rangeSql(), SellerAccounts() (+27 more)
 
 ### Community 15 - "Database and Audit Migrations"
 Cohesion: 0.06
 Nodes (40): "accounts", audit_entity, "audit_logs", "carrier_rates", "carriers", "categories", "detail_accounts", "discount_codes" (+32 more)
 
-### Community 16 - "analytics-report.ts"
-Cohesion: 0.83
-Nodes (3): dayInTehran(), getAnalyticsReport(), validDate()
+### Community 16 - "api/crm.ts"
+Cohesion: 0.11
+Nodes (20): accessRoles, customerBalances, customerCreditEntries, customerWalletEntries, customerWallets, giftCardEntries, giftCards, loyaltyPointEntries (+12 more)
 
 ### Community 17 - "Store Header and Footer"
 Cohesion: 0.09
@@ -295,8 +287,8 @@ Cohesion: 0.11
 Nodes (21): AdminLayout(), CustomerLayout(), OrdersLayout(), SellerLayout(), AdminShellFrame(), ADMIN_GROUPS, CUSTOMER_NAV, SELLER_NAV (+13 more)
 
 ### Community 22 - "Cart and Customer Checkout"
-Cohesion: 0.08
-Nodes (38): CustomerAddressesPage(), CustomerFavoritesPage(), CustomerWalletPage(), CartView(), firstPickupTime(), keyOf(), MapPicker, normalizeDigits() (+30 more)
+Cohesion: 0.09
+Nodes (30): CustomerAddressesPage(), CustomerFavoritesPage(), CustomerWalletPage(), SellerProfile(), CartView(), firstPickupTime(), keyOf(), MapPicker (+22 more)
 
 ### Community 23 - "Legacy Commerce Import"
 Cohesion: 0.06
@@ -306,9 +298,9 @@ Nodes (23): blocks(), counts, pool, rows(), sourceAddresses, sourceAttributes, s
 Cohesion: 0.07
 Nodes (39): ACTION_LABELS, Audit(), CATEGORIES, DETAIL_LABELS, dynamic, ENTITIES, entityHref(), labelForAction() (+31 more)
 
-### Community 25 - "faNum"
-Cohesion: 0.11
-Nodes (35): Accounting(), ArAp(), Bal, CostAccounting(), DetailReport(), Ledger(), rangeSql(), SellerAccounts() (+27 more)
+### Community 25 - "auth.ts"
+Cohesion: 0.22
+Nodes (10): AdminIssues(), SellerIssues(), IssueRegister(), buckets, COOKIE, createSession(), currentSessionDigest(), destroySession() (+2 more)
 
 ### Community 26 - "SEO and Page Rendering"
 Cohesion: 0.16
@@ -323,8 +315,8 @@ Cohesion: 0.07
 Nodes (31): خوراک فعالیت و ممیزی مدیریت, همکاری در فروش و پورسانت بازاریابی, آمادگی پشتیبان‌گیری و بازیابی, گردش بازبینی چندنقشی وبلاگ, صفحات اختصاصی برند, صفحه‌ساز و الگوهای محتوایی, بازیابی محتوای حذف‌شده, امنیت نشست‌های حساب مشتری (+23 more)
 
 ### Community 29 - "Project Toolchain"
-Cohesion: 0.11
-Nodes (25): devDependencies, drizzle-kit@0.31.10, eslint@9.39.4, eslint-config-next@16.2.6, postcss@8.5.8, tailwindcss@4.1.17, @tailwindcss/postcss@4.1.17, @types/node@22.19.15 (+17 more)
+Cohesion: 0.09
+Nodes (28): devDependencies, drizzle-kit@0.31.10, eslint@9.39.4, eslint-config-next@16.2.6, postcss@8.5.8, tailwindcss@4.1.17, @tailwindcss/postcss@4.1.17, @types/node@22.19.15 (+20 more)
 
 ### Community 30 - "app/layout.tsx"
 Cohesion: 0.12
@@ -342,25 +334,25 @@ Nodes (21): "products", products_pn_idx, products_status_idx, affiliate_product_
 Cohesion: 0.08
 Nodes (31): InvClient(), InventoryParty, PaymentAccount, Amount(), blank(), Choice, ConsignmentStock, Doc (+23 more)
 
-### Community 34 - "media-processing.ts"
-Cohesion: 0.16
-Nodes (16): createImageVariants(), createProductImageVariants(), FORMATS, GeneratedMediaVariant, ImageCropRatio, ImageOutputFormat, ImageProcessingOptions, preferredImageFormats() (+8 more)
-
-### Community 35 - "api/crm.ts"
+### Community 34 - "public.ts"
 Cohesion: 0.11
-Nodes (20): accessRoles, customerBalances, customerCreditEntries, customerWalletEntries, customerWallets, giftCardEntries, giftCards, loyaltyPointEntries (+12 more)
+Nodes (24): sharp@^0.34.5, sharp, createImageVariants(), createProductImageVariants(), FORMATS, GeneratedMediaVariant, ImageCropRatio, ImageOutputFormat (+16 more)
 
-### Community 36 - "toast"
+### Community 35 - "PriceEditor.tsx"
+Cohesion: 0.52
+Nodes (6): asciiDigits(), caretAfterDigits(), grouped(), onlyDigits(), PriceEditor(), PriceField
+
+### Community 36 - "api"
 Cohesion: 0.05
-Nodes (49): CustomerWalletWithdrawalsPage(), A, AccountManager(), CASH_TYPES, DetailManager(), Dt, LEVELS, TYPES (+41 more)
+Nodes (58): CustomerWalletWithdrawalsPage(), SettingsPage(), BlogReviewActions(), BulkPriceAdjustment(), submit(), Category, addToCart(), api() (+50 more)
 
-### Community 37 - "util.ts"
+### Community 37 - "JsonForm"
 Cohesion: 0.20
 Nodes (13): CarriersPage(), AdminTicket(), Profile(), CustomerTicket(), localInputDate(), SellerRfq(), C, CarrierEditor() (+5 more)
 
 ### Community 38 - "Update Management API"
-Cohesion: 0.19
-Nodes (20): backupInventory(), commandVersion(), compareVersions(), currentVersion(), dynamic, ensureRoot(), execFile, GET() (+12 more)
+Cohesion: 0.09
+Nodes (37): backupInventory(), commandVersion(), compareVersions(), currentVersion(), dynamic, ensureRoot(), execFile, GET() (+29 more)
 
 ### Community 39 - "blog/[slug]/page.tsx"
 Cohesion: 0.14
@@ -387,8 +379,8 @@ Cohesion: 0.13
 Nodes (16): blog_posts, blog_posts_category, blog_posts_status_published, content_pages, content_pages_status, footer_links, footer_links_order, brands (+8 more)
 
 ### Community 45 - "Legacy Media Import"
-Cohesion: 0.10
-Nodes (15): nextConfig, dotenv@17.3.1, pg@8.20.0, dotenv, pg, legacyBaseUrl, pool, root (+7 more)
+Cohesion: 0.06
+Nodes (26): dotenv@17.3.1, pg@8.20.0, dotenv, pg, legacyBaseUrl, pool, root, central (+18 more)
 
 ### Community 46 - "Stat"
 Cohesion: 0.07
@@ -414,9 +406,9 @@ Nodes (22): Customer and Loyalty, Customer Wallet, Favorites, Loyalty Points, Re
 Cohesion: 0.10
 Nodes (19): compilerOptions, allowJs, baseUrl, esModuleInterop, incremental, isolatedModules, jsx, lib (+11 more)
 
-### Community 52 - "Update Package Utilities"
-Cohesion: 0.11
-Nodes (12): central, centralBuffer, end, entries, files, local, manifest, manifestBytes (+4 more)
+### Community 52 - "SellerKycForm.tsx"
+Cohesion: 0.38
+Nodes (6): Doc, DocThumb(), Props, SellerKycForm(), ST, uploadFile()
 
 ### Community 53 - "Procurement and Consignment"
 Cohesion: 0.18
@@ -427,8 +419,8 @@ Cohesion: 0.15
 Nodes (17): Inventory Documents, Address Snapshot, Commerce and Shipping, Order Transaction, Payment Callback, Shipping Rates, Double Entry Journal, Saved Addresses (+9 more)
 
 ### Community 55 - "Runtime Dependencies"
-Cohesion: 0.12
-Nodes (16): dependencies, bcryptjs@^3.0.3, drizzle-orm@0.45.2, lucide-react@^1.48.0, next@16.2.6, react@19.2.6, react-dom@19.2.6, sanitize-html@^2.17.7 (+8 more)
+Cohesion: 0.09
+Nodes (23): dependencies, bcryptjs@^3.0.3, drizzle-orm@0.45.2, leaflet@^1.9.4, lucide-react@^1.48.0, next@16.2.6, react@19.2.6, react-dom@19.2.6 (+15 more)
 
 ### Community 56 - "queries.ts"
 Cohesion: 0.16
@@ -455,8 +447,8 @@ Cohesion: 0.10
 Nodes (21): analyticsEvents, auditLogs, mediaFolders, mediaVariants, productAlertDeliveries, productAlertEvents, productAlertSubscriptions, productAlertVerifications (+13 more)
 
 ### Community 62 - "Modal"
-Cohesion: 0.05
-Nodes (50): lucide-react, CustomerSecurityPage(), dynamic, BlogOption, Brand, BrandManager(), Draft, empty() (+42 more)
+Cohesion: 0.06
+Nodes (43): CustomerSecurityPage(), dynamic, BlogOption, Brand, BrandManager(), Draft, empty(), RequestReturnButton() (+35 more)
 
 ### Community 63 - "Storefront SEO Documentation"
 Cohesion: 0.14
@@ -479,8 +471,8 @@ Cohesion: 0.22
 Nodes (10): "media", media_folder_created, "media_folders", media_folders_legacy_unique, media_folders_parent, media_legacy_unique, media_storage_path_unique, "media_variants" (+2 more)
 
 ### Community 68 - "Product Inquiry Management"
-Cohesion: 0.15
-Nodes (13): scripts, build, db:cache-legacy-media, db:import-legacy-commerce, db:import-legacy-media, db:migrate, dev, lint (+5 more)
+Cohesion: 0.14
+Nodes (14): scripts, build, build:profile, db:cache-legacy-media, db:import-legacy-commerce, db:import-legacy-media, db:migrate, dev (+6 more)
 
 ### Community 69 - "api/affiliates.ts"
 Cohesion: 0.16
@@ -506,13 +498,13 @@ Nodes (10): "orders", orders_affiliate_user, orders_pickup_capacity, pickup_cent
 Cohesion: 0.15
 Nodes (19): Consignment FIFO, Inventory and Stock, Multi Warehouse Stock, Stock Movements, Warehouse Transfers, Accounting and Settlement, Chart of Accounts, Gateway Settlement (+11 more)
 
-### Community 75 - "update-package.ts"
-Cohesion: 0.27
-Nodes (10): cleanPath(), crc32(), crcTable, extractEntries(), safeMigration(), UPDATE_MAX_ARCHIVE, UPDATE_MAX_EXPANDED, UPDATE_MAX_FILE (+2 more)
+### Community 75 - "SiteMenuManager.tsx"
+Cohesion: 0.33
+Nodes (6): emptyItem(), Menu, MenuItem, Placement, placementText, SiteMenuManager()
 
-### Community 76 - "watermark.ts"
-Cohesion: 0.31
-Nodes (7): sharp, readMediaFile(), getSharp(), Sharp, applyUploadWatermark(), escapeXml(), positions
+### Community 76 - "export/route.ts"
+Cohesion: 0.50
+Nodes (4): csvCell(), GET(), kindLabels, payLabels
 
 ### Community 77 - "Torobpay Gateway"
 Cohesion: 0.29
@@ -554,9 +546,9 @@ Nodes (18): Payment gateway integrations, Payment gateway verification, Provider
 Cohesion: 0.20
 Nodes (10): Organo application architecture, Central catch-all API router, Central application settings, CSRF protection for mutations, Domain-specific API handlers, Public catalog and content caches, Drizzle database schema and SQL migrations, Session authentication and authorization (+2 more)
 
-### Community 87 - "MapPicker.tsx"
-Cohesion: 0.25
-Nodes (8): leaflet@^1.9.4, react-leaflet@^5.0.0, leaflet, react-leaflet, MapPicker, ClickMap(), MapPicker(), pin
+### Community 87 - "analytics-report.ts"
+Cohesion: 0.83
+Nodes (3): dayInTehran(), getAnalyticsReport(), validDate()
 
 ### Community 88 - "Payment Gateway Documentation"
 Cohesion: 0.22
@@ -582,10 +574,6 @@ Nodes (6): JalaliDateTimePicker(), SupplyCalculate(), submit(), toman(), Variant
 Cohesion: 0.36
 Nodes (8): CropPreview(), FolderRow, MediaLibraryClient(), MediaRow, ProcessingOptions, processLabel(), sizeLabel(), staleProcessing()
 
-### Community 94 - "xlsx.ts"
-Cohesion: 0.31
-Nodes (7): Cell, col(), crc32(), crcTable, createXlsx(), esc(), zip()
-
 ### Community 95 - "SellerLoyaltyClient.tsx"
 Cohesion: 0.36
 Nodes (6): SellerLoyaltyPage(), Data, Member, SellerLoyaltyClient(), Sms, LoadingBlock()
@@ -593,10 +581,6 @@ Nodes (6): SellerLoyaltyPage(), Data, Member, SellerLoyaltyClient(), Sms, Loadin
 ### Community 96 - "Customer Alerts"
 Cohesion: 0.32
 Nodes (7): Destination warehouse acceptance, Inventory document accounting entries, Multi-item inventory documents, Purchase consignment and adjustment receipts, Supplier-specific warehouses, Per-variant available stock validation, Multi-warehouse transfer workflow
-
-### Community 97 - "InventoryConsumablesManager.tsx"
-Cohesion: 0.29
-Nodes (6): Data, Draft, InventoryConsumablesManager(), Product, Recipe, Variant
 
 ### Community 98 - "Seller Verification Forms"
 Cohesion: 0.43
@@ -610,21 +594,9 @@ Nodes (7): Order Shipment Variant Weight Fix, ترتیب تشخیص وزن کا�
 Cohesion: 0.29
 Nodes (7): Seller POS, POS Invoice, Invoice Template, Persian RTL, Responsive Layout, Theme Palette, UI Design System
 
-### Community 101 - "SellerKycForm.tsx"
-Cohesion: 0.32
-Nodes (7): SellerProfile(), Doc, DocThumb(), Props, SellerKycForm(), ST, uploadFile()
-
 ### Community 102 - "Abandoned Cart Tracking"
 Cohesion: 0.29
 Nodes (6): Commerce inventory finance and marketing domains, Disk-based media storage, Next.js and React application stack, Organo organic marketplace, PostgreSQL with Drizzle ORM, Project technical documentation
-
-### Community 103 - "auth.ts"
-Cohesion: 0.22
-Nodes (10): AdminIssues(), SellerIssues(), IssueRegister(), buckets, COOKIE, createSession(), currentSessionDigest(), destroySession() (+2 more)
-
-### Community 104 - "Customer Withdrawal Management"
-Cohesion: 0.52
-Nodes (6): asciiDigits(), caretAfterDigits(), grouped(), onlyDigits(), PriceEditor(), PriceField
 
 ### Community 105 - "saman.ts"
 Cohesion: 0.38
@@ -658,9 +630,9 @@ Nodes (4): Answer, Outcome, Q: MASTER PROMPT 08 — audit Organo inventory recei
 Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: Compare Organo inventory and accounting reference patterns for MASTER PROMPT 09A, Source Nodes
 
-### Community 114 - "CustomerAlertManager.tsx"
-Cohesion: 0.38
-Nodes (5): CustomerAlertsPage(), CustomerAlertManager(), Delivery, statusText, Subscription
+### Community 114 - "next"
+Cohesion: 0.06
+Nodes (33): nextConfig, lucide-react, next, react, CustomerAlertsPage(), Customer, Mode, Palette (+25 more)
 
 ### Community 115 - "Analytics Consent Events"
 Cohesion: 0.60
@@ -702,10 +674,6 @@ Nodes (4): inventory_product_consumables, inventory_product_consumables_product_
 Cohesion: 0.60
 Nodes (4): call(), vandarCreate(), VandarResponse, vandarVerify()
 
-### Community 127 - "SiteMenuManager.tsx"
-Cohesion: 0.33
-Nodes (6): emptyItem(), Menu, MenuItem, Placement, placementText, SiteMenuManager()
-
 ### Community 129 - "Nextpay Gateway"
 Cohesion: 0.50
 Nodes (4): عضویت باشگاه مرکزی مشتریان, Loyalty Tiers Implementation, تاریخچه تغییر سطح وفاداری, سطوح وفاداری باشگاه مشتریان
@@ -725,10 +693,6 @@ Nodes (3): loyalty_tier_history, loyalty_tier_history_created, loyalty_tier_hist
 ### Community 133 - "Blog Editorial Workflow"
 Cohesion: 0.83
 Nodes (3): order_cost_entries, order_cost_entries_item_idx, order_cost_entries_order_idx
-
-### Community 134 - "export/route.ts"
-Cohesion: 0.50
-Nodes (4): csvCell(), GET(), kindLabels, payLabels
 
 ### Community 135 - "Foreign Exchange Pricing Docs"
 Cohesion: 0.50
@@ -766,10 +730,6 @@ Nodes (3): Product Comparison Implementation, فهرست مقایسه در local
 Cohesion: 0.60
 Nodes (4): explicitWeightGrams(), normalizeDigits(), VariantShippingWeight, variantShippingWeightGrams()
 
-### Community 186 - "engines"
-Cohesion: 0.67
-Nodes (3): engines, node, yarn
-
 ## Knowledge Gaps
 - **138 isolated node(s):** `Persian RTL`, `Theme Palette`, `Commerce inventory finance and marketing domains`, `Disk-based media storage`, `Next.js and React application stack` (+133 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 834 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
@@ -786,17 +746,17 @@ Nodes (3): engines, node, yarn
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `next` connect `next` to `API Routing and Errors`, `Homepage Content Builder`, `LabelView.tsx`, `products/[slug]/page.tsx`, `schema.ts`, `jdate`, `ProductForm.tsx`, `extra.ts`, `Product Forms and Media`, `Persian Dates and Accounting`, `settings/page.tsx`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `audit/page.tsx`, `faNum`, `SEO and Page Rendering`, `util.ts`, `Project Toolchain`, `app/layout.tsx`, `Inventory Document Forms`, `toast`, `util.ts`, `Update Management API`, `blog/[slug]/page.tsx`, `brands/[slug]/page.tsx`, `Legacy Media Import`, `Stat`, `Runtime Dependencies`, `queries.ts`, `public.ts`, `Modal`, `api/affiliates.ts`, `compare/page.tsx`, `admin/page.tsx`, `app/page.tsx`, `app/brands/page.tsx`, `VariantDiscountForm.tsx`, `Seller Verification Forms`, `SellerKycForm.tsx`, `auth.ts`, `CustomerAlertManager.tsx`, `SiteMenuManager.tsx`?**
-  _High betweenness centrality (0.056) - this node is a cross-community bridge._
+- **Why does `next` connect `next` to `API Routing and Errors`, `Homepage Content Builder`, `products/[slug]/page.tsx`, `toast`, `schema.ts`, `jdate`, `ProductForm.tsx`, `extra.ts`, `Product Forms and Media`, `Persian Dates and Accounting`, `faNum`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `audit/page.tsx`, `auth.ts`, `SEO and Page Rendering`, `util.ts`, `Project Toolchain`, `app/layout.tsx`, `Inventory Document Forms`, `api`, `JsonForm`, `Update Management API`, `blog/[slug]/page.tsx`, `brands/[slug]/page.tsx`, `Stat`, `SellerKycForm.tsx`, `Runtime Dependencies`, `queries.ts`, `public.ts`, `Modal`, `api/affiliates.ts`, `compare/page.tsx`, `SiteMenuManager.tsx`, `admin/page.tsx`, `app/page.tsx`, `app/brands/page.tsx`, `VariantDiscountForm.tsx`, `Seller Verification Forms`?**
+  _High betweenness centrality (0.069) - this node is a cross-community bridge._
 - **What connects `Persian RTL`, `Theme Palette`, `Commerce inventory finance and marketing domains` to the rest of the system?**
   _138 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `API Routing and Errors` be split into smaller, more focused modules?**
   _Cohesion score 0.04226579520697168 - nodes in this community are weakly interconnected._
-- **Why does `HttpError` connect `API Routing and Errors` to `central-pos.ts`, `Homepage Content Builder`, `api/crm.ts`, `api/affiliates.ts`, `Update Management API`, `auth.ts`, `schema.ts`, `HttpError`, `extra.ts`, `api/gateway.ts`, `Footer and Navigation Builder`, `seed.ts`, `util.ts`, `public.ts`, `services/gateway.ts`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+- **Why does `lucide-react` connect `next` to `Homepage Content Builder`, `PickupManager.tsx`, `PublicFormEmbed.tsx`, `products/[slug]/page.tsx`, `toast`, `schema.ts`, `jdate`, `ProductForm.tsx`, `Product Forms and Media`, `Persian Dates and Accounting`, `faNum`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `audit/page.tsx`, `SEO and Page Rendering`, `util.ts`, `Project Toolchain`, `app/layout.tsx`, `Inventory Document Forms`, `api`, `JsonForm`, `blog/[slug]/page.tsx`, `brands/[slug]/page.tsx`, `Stat`, `Order Costs and Consumables`, `SellerKycForm.tsx`, `Runtime Dependencies`, `queries.ts`, `Modal`, `compare/page.tsx`, `SiteMenuManager.tsx`, `admin/page.tsx`, `Package Update Validation`, `app/page.tsx`, `app/brands/page.tsx`, `VariantDiscountForm.tsx`, `MediaLibraryClient.tsx`, `SellerLoyaltyClient.tsx`, `Seller Verification Forms`?**
+  _High betweenness centrality (0.041) - this node is a cross-community bridge._
 - **Should `central-pos.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.07777777777777778 - nodes in this community are weakly interconnected._
-- **Why does `getSettings()` connect `SEO and Page Rendering` to `API Routing and Errors`, `central-pos.ts`, `Homepage Content Builder`, `LabelView.tsx`, `products/[slug]/page.tsx`, `schema.ts`, `jdate`, `ProductForm.tsx`, `HttpError`, `extra.ts`, `settings/page.tsx`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `faNum`, `util.ts`, `app/layout.tsx`, `services/gateway.ts`, `api/crm.ts`, `blog/[slug]/page.tsx`, `brands/[slug]/page.tsx`, `Stat`, `queries.ts`, `seed.ts`, `public.ts`, `api/affiliates.ts`, `compare/page.tsx`, `watermark.ts`, `app/page.tsx`, `app/brands/page.tsx`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+- **Why does `drizzle-orm` connect `schema.ts` to `API Routing and Errors`, `central-pos.ts`, `Homepage Content Builder`, `products/[slug]/page.tsx`, `jdate`, `ProductForm.tsx`, `orders.ts`, `extra.ts`, `faNum`, `api/crm.ts`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `audit/page.tsx`, `auth.ts`, `SEO and Page Rendering`, `util.ts`, `Project Toolchain`, `services/gateway.ts`, `public.ts`, `api`, `JsonForm`, `Update Management API`, `blog/[slug]/page.tsx`, `brands/[slug]/page.tsx`, `Stat`, `Runtime Dependencies`, `queries.ts`, `seed.ts`, `public.ts`, `api/affiliates.ts`, `compare/page.tsx`, `export/route.ts`, `admin/page.tsx`, `analytics-report.ts`, `app/brands/page.tsx`?**
+  _High betweenness centrality (0.040) - this node is a cross-community bridge._
 - **Should `Homepage Content Builder` be split into smaller, more focused modules?**
   _Cohesion score 0.07006151742993848 - nodes in this community are weakly interconnected._

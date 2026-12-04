@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type UpdateStatus = { id: string; state: "ready" | "applying" | "applied" | "failed"; version: string; createdAt: string; fileCount: number; migrationCount: number; message?: string; updatedAt: string };
-const root = () => path.resolve(process.env.UPDATE_STORAGE_DIR || path.join(process.cwd(), "storage", "updates"));
+const root = () => path.resolve(process.env.UPDATE_STORAGE_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), "storage", "updates"));
 const statusPath = (id: string) => path.join(root(), id, "status.json");
 const publicKey = () => process.env.UPDATE_PUBLIC_KEY_PEM || "";
 const execFile = promisify(execFileCallback);
@@ -166,7 +166,7 @@ export async function POST(req: NextRequest) {
     if (!status || status.state !== "ready") throw new HttpError(409, "بستهٔ آمادهٔ اجرا پیدا نشد یا قبلاً اجرا شده است");
     const next = { ...status, state: "applying" as const, message: "درخواست ثبت شد؛ عملیات امن روی سرور آغاز می‌شود.", updatedAt: new Date().toISOString() };
     await saveStatus(next);
-    const child = spawn(process.execPath, [path.join(process.cwd(), "scripts", "apply-update.mjs"), body.id], { cwd: process.cwd(), detached: true, stdio: "ignore", env: process.env });
+    const child = spawn(process.execPath, [path.join(/*turbopackIgnore: true*/ process.cwd(), "scripts", "apply-update.mjs"), body.id], { cwd: /*turbopackIgnore: true*/ process.cwd(), detached: true, stdio: "ignore", env: process.env });
     child.once("error", async () => { await saveStatus({ ...next, state: "failed", message: "اجرای worker به‌روزرسانی آغاز نشد.", updatedAt: new Date().toISOString() }).catch(() => null); });
     child.unref();
     await audit(db, { userId: user.id, ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local", ua: req.headers.get("user-agent") }, "admin.update.apply", "update_package", body.id, { state: status.state }, { state: "applying", version: status.version });

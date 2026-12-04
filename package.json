@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:profile": "next build --experimental-debug-memory-usage",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

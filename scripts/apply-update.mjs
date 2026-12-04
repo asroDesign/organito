@@ -157,6 +157,7 @@ try {
     const deploymentEnv = { ...process.env, NEXT_DEPLOYMENT_ID: manifest.version };
     await mkdir(path.join(root, buildDir), { recursive: true });
     const nextVersion = JSON.parse(await readFile(path.join(root, 'node_modules', 'next', 'package.json'), 'utf8')).version;
+    const typescriptVersion = JSON.parse(await readFile(path.join(root, 'node_modules', 'typescript', 'package.json'), 'utf8')).version;
     try {
       const cachedNextVersion = (await readFile(path.join(root, '.next', 'organito-turbopack-version'), 'utf8')).trim();
       if (cachedNextVersion === nextVersion) {
@@ -165,8 +166,18 @@ try {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
+    try {
+      const cachedTypeScriptVersion = (await readFile(path.join(root, '.next', 'organito-typescript-version'), 'utf8')).trim();
+      if (cachedTypeScriptVersion === typescriptVersion) {
+        await mkdir(path.join(root, buildDir, 'cache'), { recursive: true });
+        await copyFile(path.join(root, '.next', 'cache', '.tsbuildinfo'), path.join(root, buildDir, 'cache', '.tsbuildinfo'));
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
     await run('yarn', ['build'], { ...deploymentEnv, NEXT_DIST_DIR: buildDir });
     await writeFile(path.join(root, buildDir, 'organito-turbopack-version'), nextVersion);
+    await writeFile(path.join(root, buildDir, 'organito-typescript-version'), typescriptVersion);
 
     await status('applying', 'پشتیبان دیتابیس آماده است؛ migrationهای افزایشی اجرا می‌شوند.');
     migrationsAttempted = true;
