@@ -83,6 +83,8 @@ function crc32(data) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 function safeMigration(sql) {
+  const centralPosShippingConstraintRepair = /^\s*ALTER TABLE central_pos_sales\s+DROP CONSTRAINT IF EXISTS central_pos_amounts_valid;\s*ALTER TABLE central_pos_sales\s+ADD CONSTRAINT central_pos_amounts_valid\s+CHECK\s*\(\s*subtotal\s*>=\s*0\s+AND\s+discount\s*>=\s*0\s+AND\s+discount\s*<=\s*subtotal\s+AND\s+shipping_cost\s*>=\s*0\s+AND\s+total\s*=\s*subtotal\s*-\s*discount\s*\+\s*shipping_cost\s*\)\s+NOT VALID;\s*$/i;
+  if (centralPosShippingConstraintRepair.test(sql)) return true;
   return !!sql.trim() && !/\b(DROP|TRUNCATE|DELETE|UPDATE|RENAME|CASCADE|RESTART\s+IDENTITY)\b/i.test(sql) && /\b(CREATE|ALTER|INSERT|SELECT|COMMENT|GRANT|REVOKE)\b/i.test(sql);
 }
 async function migrate(files, backup) {

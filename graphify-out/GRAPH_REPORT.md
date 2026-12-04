@@ -1,17 +1,17 @@
-# Graph Report - organo-marketplace-shop  (2026-12-03)
+# Graph Report - organo-marketplace-shop  (2026-12-04)
 
 ## Corpus Check
-- 590 files · ~339,209 words
+- 591 files · ~339,291 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 9 file(s) not represented in the graph (top: (none) 4, .css 2, .example 1)
 
 ## Summary
-- 2997 nodes · 10940 edges · 180 communities (135 shown, 45 thin omitted)
+- 2998 nodes · 10940 edges · 181 communities (135 shown, 46 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 23 edges (avg confidence: 0.82)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `bfc84703`
+- Built from commit: `57c9a20b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -198,7 +198,7 @@
 - **عملیاتی‌سازی قالب در چند ارائه‌دهنده پیامک** — docs_development_mediana_sms_implementation_mediana_sms_provider, docs_development_melipayamak_sms_implementation_melipayamak_sms_provider, docs_development_sms_pattern_operational_implementation_ippanel_provider, docs_development_sms_pattern_operational_implementation_sms_pattern_templates [INFERRED 0.85]
 - **Server verified payment flows** — docs_development_all_payment_gateways_batch_payment_gateway_verification, docs_development_behpardakht_implementation_behpardakht_server_side_verification, docs_development_digipay_implementation_digipay_upg_verification [INFERRED 0.85]
 
-## Communities (180 total, 45 thin omitted)
+## Communities (181 total, 46 thin omitted)
 
 ### Community 0 - "API Routing and Errors"
 Cohesion: 0.04
@@ -742,8 +742,8 @@ Nodes (3): Product Comparison Implementation, فهرست مقایسه در local
 
 ## Knowledge Gaps
 - **138 isolated node(s):** `Persian RTL`, `Theme Palette`, `Commerce inventory finance and marketing domains`, `Disk-based media storage`, `Next.js and React application stack` (+133 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 833 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **45 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 834 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **46 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Work-memory lessons
 
@@ -757,16 +757,16 @@ Nodes (3): Product Comparison Implementation, فهرست مقایسه در local
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `next` connect `next` to `API Routing and Errors`, `Homepage Content Builder`, `LabelView.tsx`, `Product Detail Storefront`, `schema.ts`, `jdate`, `OrderDetail.tsx`, `catalog.ts`, `Product Forms and Media`, `Persian Dates and Accounting`, `PublicFormManager.tsx`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `audit/page.tsx`, `jdate`, `SEO and Page Rendering`, `next`, `Project Toolchain`, `app/layout.tsx`, `Inventory Document Forms`, `api`, `util.ts`, `Update Management API`, `blog/[slug]/page.tsx`, `HomeContent.tsx`, `Legacy Media Import`, `Runtime Dependencies`, `queries.ts`, `seed.ts`, `public.ts`, `Modal`, `api/affiliates.ts`, `ProductInquiryManager.tsx`, `accounting/page.tsx`, `admin/page.tsx`, `app/page.tsx`, `app/brands/page.tsx`, `VariantDiscountForm.tsx`, `UsersManager.tsx`, `Seller Verification Forms`, `SellerKycForm.tsx`, `IssueRegister.tsx`?**
-  _High betweenness centrality (0.079) - this node is a cross-community bridge._
+  _High betweenness centrality (0.066) - this node is a cross-community bridge._
 - **What connects `Persian RTL`, `Theme Palette`, `Commerce inventory finance and marketing domains` to the rest of the system?**
   _138 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `API Routing and Errors` be split into smaller, more focused modules?**
   _Cohesion score 0.03663911845730027 - nodes in this community are weakly interconnected._
-- **Why does `lucide-react` connect `next` to `Homepage Content Builder`, `PickupManager.tsx`, `LabelView.tsx`, `Product Detail Storefront`, `schema.ts`, `jdate`, `OrderDetail.tsx`, `Product Forms and Media`, `Persian Dates and Accounting`, `PublicFormManager.tsx`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `audit/page.tsx`, `jdate`, `SEO and Page Rendering`, `next`, `Project Toolchain`, `app/layout.tsx`, `Inventory Document Forms`, `api`, `util.ts`, `blog/[slug]/page.tsx`, `HomeContent.tsx`, `AffiliateAdminClient.tsx`, `Order Costs and Consumables`, `Runtime Dependencies`, `queries.ts`, `seed.ts`, `Modal`, `ProductInquiryManager.tsx`, `accounting/page.tsx`, `admin/page.tsx`, `Package Update Validation`, `InventoryProductPicker.tsx`, `app/brands/page.tsx`, `VariantDiscountForm.tsx`, `MediaLibraryClient.tsx`, `UsersManager.tsx`, `InventoryConsumablesManager.tsx`, `Seller Verification Forms`, `SellerKycForm.tsx`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+- **Why does `drizzle-orm` connect `schema.ts` to `API Routing and Errors`, `central-pos.ts`, `Homepage Content Builder`, `Product Detail Storefront`, `next`, `jdate`, `OrderDetail.tsx`, `HttpError`, `catalog.ts`, `analytics-report.ts`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `audit/page.tsx`, `jdate`, `SEO and Page Rendering`, `next`, `Project Toolchain`, `services/gateway.ts`, `media-processing.ts`, `returns.ts`, `api`, `util.ts`, `Update Management API`, `blog/[slug]/page.tsx`, `HomeContent.tsx`, `Runtime Dependencies`, `queries.ts`, `seed.ts`, `public.ts`, `api/affiliates.ts`, `services/warehouse.ts`, `accounting/page.tsx`, `admin/page.tsx`, `app/brands/page.tsx`, `IssueRegister.tsx`?**
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._
 - **Should `Homepage Content Builder` be split into smaller, more focused modules?**
   _Cohesion score 0.05480277024992472 - nodes in this community are weakly interconnected._
-- **Why does `drizzle-orm` connect `schema.ts` to `API Routing and Errors`, `central-pos.ts`, `Homepage Content Builder`, `Product Detail Storefront`, `next`, `jdate`, `OrderDetail.tsx`, `HttpError`, `catalog.ts`, `analytics-report.ts`, `Store Header and Footer`, `api/gateway.ts`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `Cart and Customer Checkout`, `audit/page.tsx`, `jdate`, `SEO and Page Rendering`, `next`, `Project Toolchain`, `services/gateway.ts`, `media-processing.ts`, `returns.ts`, `api`, `util.ts`, `Update Management API`, `blog/[slug]/page.tsx`, `HomeContent.tsx`, `Runtime Dependencies`, `queries.ts`, `seed.ts`, `public.ts`, `api/affiliates.ts`, `services/warehouse.ts`, `accounting/page.tsx`, `admin/page.tsx`, `app/brands/page.tsx`, `IssueRegister.tsx`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+- **Why does `getSettings()` connect `SEO and Page Rendering` to `API Routing and Errors`, `central-pos.ts`, `Homepage Content Builder`, `LabelView.tsx`, `Product Detail Storefront`, `schema.ts`, `jdate`, `OrderDetail.tsx`, `HttpError`, `Store Header and Footer`, `requirePage`, `Footer and Navigation Builder`, `Admin Shell and Access Control`, `audit/page.tsx`, `jdate`, `next`, `app/layout.tsx`, `services/gateway.ts`, `media-processing.ts`, `api`, `blog/[slug]/page.tsx`, `HomeContent.tsx`, `queries.ts`, `seed.ts`, `public.ts`, `services/warehouse.ts`, `accounting/page.tsx`, `app/page.tsx`, `app/brands/page.tsx`?**
+  _High betweenness centrality (0.027) - this node is a cross-community bridge._
 - **Should `Product Detail Storefront` be split into smaller, more focused modules?**
   _Cohesion score 0.050774526678141134 - nodes in this community are weakly interconnected._
